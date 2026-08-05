@@ -1,0 +1,277 @@
+# CRONOS — parametres nommes
+#
+# Spec §8 : "Toute regle chiffree de cette specification est un parametre nomme,
+# jamais une constante en dur."  Ce fichier est la seule source de ces valeurs.
+#
+# STATUT DES VALEURS : toutes sont des HYPOTHESES a calibrer, pas des verites.
+# Les champs marques [INVENTE] ne viennent pas de la spec : la spec nomme la regle
+# mais pas le nombre. Ils sont listes dans HYPOTHESES.md.
+
+version: "0.1.0"
+
+# --- §2 L3 : seuils des drapeaux ---------------------------------------------
+drapeaux:
+  hrv_sd_multiplicateur: 0.5          # hrv_7j < baseline_60j - k*SD
+  fc_repos_delta_bpm: 4.0             # fc_repos_3j > baseline_30j + k
+  sommeil_dette_min: 90.0             # dette_3j > k minutes
+  srpe_ratio_seuil: 1.3               # srpe_ratio > k
+  courbatures_seuil: 4                # courbatures >= k
+  fraicheur_seuil: 2                  # fraicheur <= k
+  # Spec §1.4 : "Seuil utile ~ 0,5 ecart-type individuel. En dessous, pas de signal."
+  sd_minimal_exploitable: 0.5         # en unites d'ecart-type individuel
+  # Spec §1.4 : "Jamais de declenchement sur un point isole."
+  n_points_minimum_baseline: 5        # [INVENTE] points requis pour qu'une baseline compte
+
+# --- §2 L3 : table de decision -----------------------------------------------
+decision_daily:
+  seuil_degrader: 2                   # n drapeaux >= k -> degrader
+  seuil_remplacer: 3                  # n drapeaux >= k -> remplacer
+  hysteresis_jours_sans_drapeau: 2    # jours propres avant retour au nominal
+  max_degradations_consecutives: 2    # au-dela -> decharge, pas une 3e degradation
+  # §2 "degrader = meme type, moins de repetitions ou une intensite en dessous.
+  # Jamais supprimee, allegee." [INVENTE] : l'ampleur de l'allegement.
+  degradation_reduction_reps: 1
+  degradation_facteur_duree: 0.80
+  # §2 "remplacer par du facile ou du repos". [INVENTE] : la duree du remplacant.
+  remplacement_facteur_duree: 0.60
+
+# --- §2 Escalade vers L1 ------------------------------------------------------
+escalade:
+  drapeaux_min: 2                     # "2+ drapeaux"
+  drapeaux_jours_consecutifs: 3       # "...pendant 3 jours consecutifs"
+  hrv_sous_baseline_jours: 5          # "HRV 7j sous baseline depuis 5 jours"
+  degradations_fenetre_jours: 7
+  degradations_max_fenetre: 3         # "3 degradations en 7 jours"
+  adherence_seuil: 0.60               # "adherence < 60 %"
+  adherence_fenetre_semaines: 2       # "...sur 2 semaines"
+  douleur_seuil: 4                    # "douleur >= 4 sur zone recidivante"
+
+# --- §1.3 State builder -------------------------------------------------------
+etat:
+  ctl_constante_temps_jours: 42       # ewma_42j(charge)
+  atl_constante_temps_jours: 7        # ewma_7j(charge)
+  # Charge d'une execution sans archetype connu (statut non_prevue, backfill) :
+  # charge = duree * rpe * k. [INVENTE] : la spec ne traite pas ce cas.
+  charge_par_min_par_rpe: 0.15
+  fenetre_volume_jours: 7
+  fenetre_volume_max_jours: 84    # 12 semaines (inputs.yaml : max_volume_12sem)
+  fenetre_zone_jours: 7
+  fenetre_ecc_jours: 7
+  fenetre_exposition_jours: 21        # §3.4 besoin : exposition recente sur 21 j
+  srpe_n_dernieres_seances: 2         # §1.3 "mediane(..., 2 dernieres seances)"
+  srpe_fenetre_jours: 7               # §1.3 srpe_ratio_7j
+  cout_ecc_eleve_seuil: 4             # jours_depuis_ecc compte les seances a cout >= k
+  fenetre_adherence_jours: 14         # §2 escalade "adherence < 60 % sur 2 semaines"
+  fenetre_douleur_jours: 14           # [INVENTE] fenetre de veille sur les douleurs
+  jours_depuis_ecc_sans_historique: 999  # sentinelle : aucune seance ecc connue
+  # §1.1 : le profil sportif declare est un "demarrage a froid, remplace par
+  # l'etat apres 8 semaines de donnees".
+  semaines_avant_bascule_profil: 8
+
+# --- §3.1 Budgets -------------------------------------------------------------
+budgets:
+  cout_ecc:                           # §3.1 "faible=1, modere=2, eleve=4"
+    nul: 0                            # [EXTENSION] voir HYPOTHESES.md (H-04)
+    faible: 1
+    modere: 2
+    eleve: 4
+  ecc_plafond_typique: 6              # §3.1 "plafond typique 6"
+
+# --- §3.5 Filtres durs : blessures ------------------------------------------
+# "contre_indications et blessures_en_cours sont des filtres durs" (§3.5).
+# `contre_indications` designe deja des familles ; `blessures_en_cours` designe
+# des zones anatomiques. La spec ne donne pas la traduction zone -> familles.
+# [INVENTE] : table explicite plutot qu'une regle improvisee. A revoir avec un
+# clinicien avant mise en service.
+zones_a_familles_interdites:
+  quadriceps: [descente]
+  genou: [descente]
+  ischio: [vo2max, seuil]
+  mollet: [vo2max, cote]
+  achille: [vo2max, cote]
+  tibia: [vo2max, seuil]
+  hanche: [cote]
+  pied: [descente]
+  dos: [renforcement]
+
+# --- §3.4 Score ---------------------------------------------------------------
+score:
+  poids:                              # §3.4, somme = 1.0
+    besoin: 0.45
+    specificite: 0.25
+    fraicheur: 0.20
+    progression: 0.10
+  # §3.4 "specificite : poids croissant avec la phase : quasi nul en base,
+  # dominant en specifique". Seule ponderation variable dans le temps.
+  specificite_facteur_phase:          # [INVENTE] valeurs
+    base_1: 0.10
+    base_2: 0.40
+    specifique: 1.00
+    affutage: 0.80
+  # Similarite archetype <-> objectif.profil. Moyenne ponderee de 4 ecarts
+  # normalises, chacun ramene dans [0, 1]. [INVENTE] : la spec impose le terme,
+  # pas la metrique.
+  specificite_composantes:
+    poids_montee: 0.30
+    poids_descente: 0.30
+    poids_pente_descente: 0.20
+    poids_pct_pente_sup_20: 0.20
+  specificite_echelles:               # denominateurs de normalisation
+    montee_m: 800.0
+    descente_m: 800.0
+    pente_pct: 12.0
+    pct_pente: 0.30
+  fraicheur_demi_vie_jours: 14        # [INVENTE] demi-vie de la penalite de monotonie
+  progression_bonus_successeur: 1.00  # [INVENTE]
+  progression_bonus_entree_chaine: 0.50
+  progression_n_pour_maitrise: 3      # [INVENTE] n occurrences "faite" -> archetype maitrise
+
+# --- §3.4 besoin : cibles de distribution par phase ---------------------------
+# Fraction du TEMPS hebdomadaire visee par intention physiologique.
+# [INVENTE] : la spec impose le mecanisme (ecart a la cible de phase), pas les cibles.
+# Contrainte de coherence : aerobie_base >= plancher_zone_1 du validateur.
+cibles_phase:
+  base_1:
+    aerobie_base: 0.82
+    endurance_longue: 0.10
+    force_specifique: 0.04
+    seuil: 0.02
+    descente: 0.01
+    vo2max: 0.005
+    technique: 0.005
+  base_2:
+    aerobie_base: 0.74
+    endurance_longue: 0.12
+    force_specifique: 0.06
+    seuil: 0.04
+    descente: 0.02
+    vo2max: 0.01
+    technique: 0.01
+  specifique:
+    aerobie_base: 0.70
+    endurance_longue: 0.14
+    force_specifique: 0.06
+    seuil: 0.04
+    descente: 0.04
+    vo2max: 0.01
+    technique: 0.01
+  affutage:
+    aerobie_base: 0.80
+    endurance_longue: 0.08
+    force_specifique: 0.03
+    seuil: 0.05
+    descente: 0.02
+    vo2max: 0.01
+    technique: 0.01
+
+# --- §3.5 Parametrisation -----------------------------------------------------
+# n_reps = min + (max - min) * f(ctl_normalise, n_fois_deja_fait)
+# La spec donne la forme, pas f. [INVENTE] : f = a*ctl_norm + b*familiarite.
+parametrisation:
+  ctl_reference: 60.0                 # ctl_norm = clamp(ctl / ctl_reference, 0, 1)
+  poids_ctl: 0.5
+  poids_familiarite: 0.5
+  n_fois_pour_familiarite_max: 4
+
+# --- §4 Validateur : contraintes dures ---------------------------------------
+validateur:
+  max_seances_z2_z3_semaine: 3
+  heures_min_entre_qualite: 48
+  heures_min_entre_ecc_fort: 72
+  cout_ecc_fort_seuil: 4              # "forte charge excentrique" = cout_ecc >= k
+  qualite_interdite_lendemain_sl: true
+  progression_volume_max_pct: 0.10    # <= +10 % / semaine
+  decharge_cadence_min_semaines: 3
+  decharge_cadence_max_semaines: 4
+  decharge_reduction_min_pct: 0.30
+  decharge_reduction_max_pct: 0.40
+  # "intensite partiellement maintenue" : la spec ne chiffre pas "partiellement".
+  decharge_intensite_min_ratio: 0.45  # [INVENTE] temps Z2+Z3 >= k * semaine precedente
+  sortie_longue_max_pct_volume: 0.35  # "30-35 %" -> la borne dure est la haute
+  jours_repos_complet_min: 1
+  plancher_zone_1_semaine: 0.70
+  plancher_zone_1_bloc: 0.75
+  bloc_zone_1_semaines: 4
+  nouveaute_interdite_jours_avant_course: 10
+  # §4 "La descente est un slot dedie, jamais un effet de bord du parcours."
+  # Regle sans seuil : voir HYPOTHESES.md (H-03). Elle porte sur l'intention de
+  # l'archetype, pas sur un plafond de D- brut.
+
+# --- §2 L0 : gabarit macro fige (hors perimetre V0, ecrit a la main) ---------
+# Construit a rebours de la date de course. Si le temps manque, on rogne la base,
+# jamais le specifique ni l'affutage.
+gabarit_l0:
+  semaines_affutage: 3                # spec : 2-3
+  semaines_specifique: 7              # spec : 6-8
+  semaines_base_2: 8                  # [INVENTE] : la spec ne borne pas la base
+  semaines_base_1: 8                  # [INVENTE], tronque en tete si le temps manque
+  #: Longueur d'un bloc : la derniere semaine du bloc est une decharge.
+  semaines_par_bloc: 4                # doit tenir dans [cadence_min, cadence_max]
+  #: L'affutage est une reduction continue : pas de decharge a l'interieur.
+  decharge_pendant_affutage: false
+
+# --- §1.3/§3.1 L1 : emission des budgets -------------------------------------
+# L1 est hors perimetre V0 (rapport lu manuellement). Ces valeurs servent a
+# TRADUIRE une decision humaine (progresse/repete/regresse) en budgets.
+budgets_l1:
+  progression_volume_pct: 0.08        # <= validateur.progression_volume_max_pct
+  regression_volume_pct: -0.15        # [INVENTE]
+  decharge_volume_pct: -0.35          # dans [reduction_min, reduction_max]
+  # L'affutage est une reduction continue pilotee par L0 : la decision de bloc
+  # ne peut pas y faire progresser le volume. [INVENTE] : l'ampleur par semaine.
+  affutage_volume_pct: -0.12
+  n_qualite_par_phase:                # [INVENTE]
+    base_1: 1
+    base_2: 2
+    specifique: 2
+    affutage: 2
+  n_qualite_decharge: 2               # §4 : l'intensite est partiellement MAINTENUE
+  ecc_par_phase:                      # points, plafond typique 6 (§3.1)
+    base_1: 3
+    base_2: 6
+    specifique: 6
+    affutage: 2
+  ecc_decharge: 2
+  #: D+ hebdomadaire cible, exprime en metres par minute de volume. [INVENTE]
+  d_plus_par_min_par_phase:
+    base_1: 3.0
+    base_2: 4.5
+    specifique: 6.0
+    affutage: 3.0
+
+# --- Placement des slots (dosage L1, §2 tableau des niveaux) -----------------
+placement_slots:
+  #: Ecart minimal en jours entre deux slots de qualite. Aligne sur le validateur.
+  jours_min_entre_qualite: 2
+  jours_min_entre_ecc: 3
+  #: Le lendemain de la sortie longue ne recoit jamais un slot de qualite (§4).
+  interdire_qualite_lendemain_sl: true
+  #: Part du volume hebdomadaire allouee a la sortie longue. Borne haute = §4.
+  part_sortie_longue: 0.32   # borne dure du validateur : 0.35
+  #: Part du budget restant (apres sortie longue) allouee a chaque slot intense.
+  #: Les slots faciles se partagent le solde : ce sont eux la variable
+  #: d'ajustement (§3.2), pas les slots contraints.
+  part_qualite_du_reste: 0.30
+  #: Part maximale du budget hebdomadaire qu'un seul slot intense peut prendre.
+  part_max_intense_du_budget: 0.22
+  #: En decharge le plafond se releve : §4 y coupe le volume, pas l'intensite.
+  part_max_intense_du_budget_decharge: 0.32
+  #: En decharge, les slots intenses gardent une part plus grande d'un budget
+  #: plus petit : §4 y coupe le volume, pas l'intensite.
+  part_qualite_du_reste_decharge: 0.45
+  #: Duree en dessous de laquelle un slot n'est pas ouvert : aucun archetype ne
+  #: peut le remplir, l'ouvrir ne produirait qu'un fallback. Le plancher intense
+  #: est cale sur la plus courte seance de qualite du catalogue.
+  duree_min_slot_facile: 25
+  duree_min_slot_intense: 45   # = duree_min du plus court archetype de qualite
+
+# --- §0/§7 Versions -----------------------------------------------------------
+policy_version: "0.1.0"
+
+# --- Generation : reconciliation slot / plan (voir HYPOTHESES.md, H-01) ------
+generation:
+  #: Passes de reparation d'une semaine. Chaque passe ne retient un echange que
+  #: s'il fait BAISSER le nombre de violations : la boucle est monotone.
+  passes_de_reparation: 4
+  #: Reprises du dosage des slots quand la semaine realise moins que son budget.
+  passes_de_dosage: 5

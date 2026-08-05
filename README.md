@@ -176,19 +176,61 @@ après.
 
 ---
 
+## Démarrer
+
+```bash
+uv venv && uv pip install -e ".[dev]"
+.venv/bin/python demo.py        # génère un plan, le valide, pilote une journée
+.venv/bin/python -m pytest -q   # 222 tests
+```
+
+```python
+from cronos import charger_catalogue, generer_plan, valider
+
+resultat = generer_plan(contexte, charger_catalogue(), date(2026, 3, 2))
+resultat.violations   # []  — contraintes dures de §4
+resultat.fallbacks    # trous de catalogue, motif par motif
+resultat.journal      # un DecisionEvent par séance
+```
+
 ## Où lire quoi
 
 | Document | Contenu |
 |---|---|
-| `cronos_spec_prompt.md` | spécification normative complète : schémas, règles, invariants |
-| `cronos_inputs.yaml` | registre des inputs, groupe par groupe |
-| `archetypes.yaml` | le catalogue de séances *(à produire)* |
+| `cronos_spec_prompt.md` | spécification normative : schémas, règles, invariants |
+| `HYPOTHESES.md` | **ce que la spec ne dit pas, et ce qui a été décidé à sa place** |
+| `inputs.yaml` | registre des inputs, groupe par groupe |
+| `params.yaml` | toute valeur chiffrée, nommée — aucune constante en dur |
+| `catalogue/archetypes.yaml` | le catalogue de séances (21 archétypes) |
+
+| Module | Rôle | Spec |
+|---|---|---|
+| `cronos/validator.py` | contraintes dures du plan | §4 |
+| `cronos/state_builder.py` | `execution` → `etat` | §1.3 |
+| `cronos/l2.py` | filtre, score, paramétrisation | §3 |
+| `cronos/l3.py` | drapeaux, table de décision, escalade | §2 |
+| `cronos/decision_event.py` | traçabilité | §5 |
+| `cronos/l0.py`, `cronos/l1.py` | gabarits, hors périmètre V0 | §7 |
+
+Les dix invariants de §6 sont dans `tests/test_invariants.py`. Ceux qui sont
+architecturaux (INV-01, INV-02, INV-04, INV-07) sont vérifiés **statiquement**,
+sur l'AST : un invariant testé seulement à l'exécution ne prouve rien, la
+violation vivrait dans une branche non parcourue.
 
 ## À savoir avant de toucher au code
 
-- Toute valeur chiffrée de la spec est une **hypothèse à calibrer**, pas une vérité.
-  Elles vivent dans un fichier de paramètres nommés, jamais en dur.
-- Les `tss_par_min` du catalogue sont des placeholders tant qu'ils n'ont pas été
-  recalibrés sur des données réelles. Le budget de charge est faux jusque-là.
-- Le D+ de la course et le D+ des séances doivent passer par le **même** calcul de
-  dénivelé, sinon les scores de spécificité comparent deux échelles différentes.
+- **Lire `HYPOTHESES.md` d'abord.** Six points ne sont pas dans la spec et
+  demandent un arbitrage — dont un coût excentrique nul (extension) et la façon
+  dont un choix par slot se réconcilie avec une contrainte de plan.
+- Toute valeur chiffrée est une **hypothèse à calibrer**, pas une vérité. Elles
+  vivent dans `params.yaml` ; celles que la spec ne donne pas sont marquées
+  `[INVENTE]`.
+- Les `tss_par_min` du catalogue sont des placeholders. Le budget de charge est
+  faux jusqu'à recalibration, donc `ctl`, `atl` et `tsb` sont faux **en valeur
+  absolue** — leurs variations sont exploitables, pas leurs niveaux.
+- Le D+ de la course et le D+ des séances passent par le même espace
+  (`ProfilObjectif` / `ProfilSpecifique`), sinon le score de spécificité
+  comparerait deux échelles.
+- Le générateur n'est **pas** garanti sans violation : §7 demande un validateur,
+  pas une boucle de réparation. Ce qui est garanti, et ce qui ne l'est pas, est
+  écrit dans `HYPOTHESES.md` (H-05) et figé dans `tests/test_engine.py`.

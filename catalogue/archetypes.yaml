@@ -1,0 +1,606 @@
+# CRONOS — catalogue d'archetypes V0
+#
+# Spec §0.1 : le moteur ne redige jamais une seance, il en selectionne une ici.
+# L'espace d'actions est ce fichier. Une seance absurde n'est pas improbable :
+# elle est structurellement impossible tant qu'elle n'est pas ecrite ici.
+#
+# AVERTISSEMENT (§8) : les `tss_par_min` sont des PLACEHOLDERS tant qu'ils n'ont
+# pas ete recalibres sur donnees reelles. Le budget de charge est faux jusque-la.
+#
+# `distribution_zones` doit sommer a 1. Elle doit etre HONNETE : declarer du Z2
+# incident sur une seance facile la fait compter dans le plafond de 3 seances
+# Z2/Z3 par semaine du validateur (§4).
+
+version: "0.1.0"
+
+archetypes:
+
+  # ===========================================================================
+  # AEROBIE DE BASE — le fond du plan, et le fallback type de §3.3
+  # ===========================================================================
+
+  - id: ef_courte
+    version: "1"
+    libelle: "Endurance fondamentale courte"
+    famille: endurance
+    intention: aerobie_base
+    slots_compatibles: [facile]
+    phases: [base_1, base_2, specifique, affutage]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 30
+    duree_max: 60
+    terrain: []
+    cout_ecc: nul
+    delai_ecc: 0
+    rpe_attendu: 3
+    tss_par_min: 0.50
+    distribution_zones: {1: 1.0}
+    d_plus_par_min: 3
+    d_moins_par_min: 3
+
+  - id: ef_moyenne
+    version: "1"
+    libelle: "Endurance fondamentale"
+    famille: endurance
+    intention: aerobie_base
+    slots_compatibles: [facile]
+    phases: [base_1, base_2, specifique, affutage]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 55
+    duree_max: 110
+    terrain: []
+    cout_ecc: nul
+    delai_ecc: 0
+    rpe_attendu: 4
+    tss_par_min: 0.55
+    distribution_zones: {1: 1.0}
+    d_plus_par_min: 4
+    d_moins_par_min: 4
+    prerequis:
+      volume_7j_min: 150
+
+  - id: recup_active
+    version: "1"
+    libelle: "Recuperation active"
+    famille: endurance
+    intention: aerobie_base
+    slots_compatibles: [facile]
+    phases: [base_1, base_2, specifique, affutage]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 25
+    duree_max: 45
+    terrain: [plat]
+    cout_ecc: nul
+    delai_ecc: 0
+    rpe_attendu: 2
+    tss_par_min: 0.40
+    distribution_zones: {1: 1.0}
+    d_plus_par_min: 1
+    d_moins_par_min: 1
+
+  # ===========================================================================
+  # ENDURANCE LONGUE — le slot le plus contraint, rempli en premier (§3.2)
+  # ===========================================================================
+
+  - id: sl_plate
+    version: "1"
+    libelle: "Sortie longue roulante"
+    famille: endurance
+    intention: endurance_longue
+    slots_compatibles: [sortie_longue]
+    phases: [base_1, base_2, affutage]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 75
+    duree_max: 210
+    terrain: [plat]
+    cout_ecc: nul
+    delai_ecc: 0
+    rpe_attendu: 5
+    tss_par_min: 0.60
+    distribution_zones: {1: 1.0}
+    d_plus_par_min: 3
+    d_moins_par_min: 3
+    profil:
+      plus_longue_montee: 120
+      plus_longue_descente: 120
+      pente_descente_pct: 4
+      technicite: 1
+    prerequis:
+      volume_7j_min: 120
+
+  - id: sl_progressive
+    version: "1"
+    libelle: "Sortie longue a finish progressif"
+    famille: endurance
+    intention: endurance_longue
+    slots_compatibles: [sortie_longue]
+    phases: [base_2, specifique]
+    distances_cibles: [court, moyen, long]
+    duree_min: 80
+    duree_max: 210
+    terrain: []
+    cout_ecc: modere
+    delai_ecc: 2
+    rpe_attendu: 6
+    tss_par_min: 0.72
+    distribution_zones: {1: 0.85, 2: 0.15}
+    d_plus_par_min: 6
+    d_moins_par_min: 6
+    profil:
+      plus_longue_montee: 350
+      plus_longue_descente: 350
+      pente_descente_pct: 9
+      pct_distance_pente_sup_20: 0.05
+      technicite: 2
+    prerequis:
+      volume_7j_min: 240
+      a_deja_fait: {sl_plate: 2}
+
+  - id: sl_denivele
+    version: "1"
+    libelle: "Sortie longue a fort denivele"
+    famille: endurance
+    intention: endurance_longue
+    slots_compatibles: [sortie_longue]
+    phases: [base_2, specifique]
+    distances_cibles: [moyen, long, ultra]
+    duree_min: 100
+    duree_max: 330
+    terrain: [montee, descente_longue]
+    cout_ecc: eleve
+    delai_ecc: 3
+    rpe_attendu: 7
+    tss_par_min: 0.78
+    distribution_zones: {1: 0.80, 2: 0.20}
+    d_plus_par_min: 9
+    d_moins_par_min: 9
+    profil:
+      plus_longue_montee: 800
+      plus_longue_descente: 800
+      pente_descente_pct: 14
+      pct_distance_pente_sup_20: 0.18
+      technicite: 3
+    prerequis:
+      volume_7j_min: 300
+      a_deja_fait: {sl_plate: 2}
+
+  - id: sl_rando_course
+    version: "1"
+    libelle: "Sortie longue rando-course, gestion ultra"
+    famille: endurance
+    intention: endurance_longue
+    slots_compatibles: [sortie_longue]
+    phases: [specifique]
+    distances_cibles: [long, ultra]
+    duree_min: 180
+    duree_max: 480
+    terrain: [montee, descente_longue, technique]
+    cout_ecc: eleve
+    delai_ecc: 3
+    rpe_attendu: 7
+    tss_par_min: 0.70
+    distribution_zones: {1: 1.0}
+    d_plus_par_min: 10
+    d_moins_par_min: 10
+    profil:
+      plus_longue_montee: 1100
+      plus_longue_descente: 1100
+      pente_descente_pct: 16
+      pct_distance_pente_sup_20: 0.28
+      technicite: 4
+    prerequis:
+      volume_7j_min: 420
+      a_deja_fait: {sl_denivele: 2}
+      anciennete_min: 2
+
+  # ===========================================================================
+  # SEUIL
+  # ===========================================================================
+
+  - id: tempo_vallonne
+    version: "1"
+    libelle: "Tempo vallonne continu"
+    famille: seuil
+    intention: seuil
+    slots_compatibles: [qualite]
+    phases: [base_2, specifique]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 50
+    duree_max: 90
+    terrain: []
+    cout_ecc: faible
+    delai_ecc: 2
+    rpe_attendu: 6
+    tss_par_min: 1.00
+    distribution_zones: {1: 0.50, 2: 0.50}
+    d_plus_par_min: 6
+    d_moins_par_min: 6
+    profil:
+      plus_longue_montee: 250
+      plus_longue_descente: 250
+      pente_descente_pct: 8
+      technicite: 2
+    bornes: {n_reps_min: 1, n_reps_max: 2, duree_rep: 20, duree_recup: 5}
+    prerequis:
+      volume_7j_min: 180
+    chaine: seuil
+    rang_chaine: 0
+
+  - id: seuil_continu
+    version: "1"
+    libelle: "Seuil en blocs continus"
+    famille: seuil
+    intention: seuil
+    slots_compatibles: [qualite]
+    phases: [base_2, specifique, affutage]
+    distances_cibles: [court, moyen, long]
+    duree_min: 55
+    duree_max: 90
+    terrain: [plat, piste]
+    cout_ecc: nul
+    delai_ecc: 0
+    rpe_attendu: 7
+    tss_par_min: 1.15
+    distribution_zones: {1: 0.60, 3: 0.40}
+    d_plus_par_min: 2
+    d_moins_par_min: 2
+    profil:
+      plus_longue_montee: 60
+      plus_longue_descente: 60
+      pente_descente_pct: 3
+      technicite: 1
+    bornes: {n_reps_min: 2, n_reps_max: 4, duree_rep: 8, duree_recup: 3}
+    prerequis:
+      volume_7j_min: 200
+    chaine: seuil
+    rang_chaine: 1
+    predecesseur: tempo_vallonne
+
+  - id: seuil_cote_longue
+    version: "1"
+    libelle: "Seuil en cote longue"
+    famille: seuil
+    intention: seuil
+    slots_compatibles: [qualite]
+    phases: [specifique]
+    distances_cibles: [moyen, long, ultra]
+    duree_min: 60
+    duree_max: 95
+    terrain: [montee]
+    cout_ecc: faible
+    delai_ecc: 2
+    rpe_attendu: 7
+    tss_par_min: 1.10
+    distribution_zones: {1: 0.60, 3: 0.40}
+    d_plus_par_min: 10
+    d_moins_par_min: 10
+    profil:
+      plus_longue_montee: 500
+      plus_longue_descente: 500
+      pente_descente_pct: 12
+      pct_distance_pente_sup_20: 0.10
+      technicite: 2
+    bornes: {n_reps_min: 3, n_reps_max: 5, duree_rep: 7, duree_recup: 5}
+    prerequis:
+      volume_7j_min: 240
+      a_deja_fait: {seuil_continu: 2}
+    chaine: seuil
+    rang_chaine: 2
+    predecesseur: seuil_continu
+
+  # ===========================================================================
+  # VO2MAX
+  # ===========================================================================
+
+  - id: vo2_cotes_courtes
+    version: "1"
+    libelle: "Cotes courtes VO2max"
+    famille: vo2max
+    intention: vo2max
+    slots_compatibles: [qualite]
+    phases: [base_2, specifique, affutage]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 45
+    duree_max: 75
+    terrain: [montee]
+    cout_ecc: faible
+    delai_ecc: 0
+    rpe_attendu: 8
+    tss_par_min: 1.20
+    distribution_zones: {1: 0.72, 4: 0.28}
+    d_plus_par_min: 9
+    d_moins_par_min: 9
+    profil:
+      plus_longue_montee: 120
+      plus_longue_descente: 120
+      pente_descente_pct: 12
+      technicite: 2
+    bornes: {n_reps_min: 6, n_reps_max: 12, duree_rep: 1, duree_recup: 2}
+    prerequis:
+      volume_7j_min: 220
+
+  - id: vo2_intervalles
+    version: "1"
+    libelle: "Intervalles VO2max sur plat"
+    famille: vo2max
+    intention: vo2max
+    slots_compatibles: [qualite]
+    phases: [base_2, specifique]
+    distances_cibles: [court, moyen]
+    duree_min: 50
+    duree_max: 75
+    terrain: [plat, piste]
+    cout_ecc: nul
+    delai_ecc: 0
+    rpe_attendu: 8
+    tss_par_min: 1.25
+    distribution_zones: {1: 0.70, 4: 0.20, 5: 0.10}
+    d_plus_par_min: 2
+    d_moins_par_min: 2
+    profil:
+      plus_longue_montee: 40
+      plus_longue_descente: 40
+      pente_descente_pct: 2
+      technicite: 1
+    bornes: {n_reps_min: 8, n_reps_max: 16, duree_rep: 1, duree_recup: 1}
+    prerequis:
+      volume_7j_min: 240
+      a_deja_fait: {seuil_continu: 2}
+
+  # ===========================================================================
+  # FORCE SPECIFIQUE — montee
+  # ===========================================================================
+
+  - id: cote_marche_rapide
+    version: "1"
+    libelle: "Marche rapide en forte pente"
+    famille: cote
+    intention: force_specifique
+    slots_compatibles: [qualite]
+    phases: [base_1, base_2, specifique]
+    distances_cibles: [moyen, long, ultra]
+    duree_min: 45
+    duree_max: 100
+    terrain: [montee]
+    cout_ecc: faible
+    delai_ecc: 0
+    rpe_attendu: 6
+    tss_par_min: 0.85
+    distribution_zones: {1: 0.55, 2: 0.45}
+    d_plus_par_min: 11
+    d_moins_par_min: 11
+    profil:
+      plus_longue_montee: 450
+      plus_longue_descente: 450
+      pente_descente_pct: 15
+      pct_distance_pente_sup_20: 0.55
+      technicite: 3
+    bornes: {n_reps_min: 2, n_reps_max: 5, duree_rep: 12, duree_recup: 8}
+    chaine: cote
+    rang_chaine: 0
+
+  - id: cote_force_lente
+    version: "1"
+    libelle: "Cotes en force, cadence lente"
+    famille: cote
+    intention: force_specifique
+    slots_compatibles: [qualite]
+    phases: [base_1, base_2]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 45
+    duree_max: 80
+    terrain: [montee]
+    cout_ecc: faible
+    delai_ecc: 0
+    rpe_attendu: 6
+    tss_par_min: 0.90
+    distribution_zones: {1: 0.60, 2: 0.40}
+    d_plus_par_min: 8
+    d_moins_par_min: 8
+    profil:
+      plus_longue_montee: 200
+      plus_longue_descente: 200
+      pente_descente_pct: 12
+      pct_distance_pente_sup_20: 0.30
+      technicite: 2
+    bornes: {n_reps_min: 6, n_reps_max: 12, duree_rep: 2, duree_recup: 3}
+    chaine: cote
+    rang_chaine: 1
+    predecesseur: cote_marche_rapide
+
+  - id: cote_longue_soutenue
+    version: "1"
+    libelle: "Montee longue soutenue"
+    famille: cote
+    intention: force_specifique
+    slots_compatibles: [qualite]
+    phases: [specifique]
+    distances_cibles: [moyen, long, ultra]
+    duree_min: 60
+    duree_max: 120
+    terrain: [montee]
+    cout_ecc: modere
+    delai_ecc: 2
+    rpe_attendu: 7
+    tss_par_min: 0.95
+    distribution_zones: {1: 0.50, 2: 0.50}
+    d_plus_par_min: 12
+    d_moins_par_min: 12
+    profil:
+      plus_longue_montee: 900
+      plus_longue_descente: 900
+      pente_descente_pct: 14
+      pct_distance_pente_sup_20: 0.35
+      technicite: 3
+    bornes: {n_reps_min: 1, n_reps_max: 3, duree_rep: 30, duree_recup: 15}
+    prerequis:
+      volume_7j_min: 260
+      a_deja_fait: {cote_marche_rapide: 2}
+    chaine: cote
+    rang_chaine: 2
+    predecesseur: cote_force_lente
+
+  # ===========================================================================
+  # DESCENTE — slot dedie (§4), chaine habituation -> technique -> rapide (§3.4)
+  # C'est la famille que le budget `ecc` existe pour rationner (§3.1).
+  # ===========================================================================
+
+  - id: descente_habituation
+    version: "1"
+    libelle: "Descente d'habituation, pente douce"
+    famille: descente
+    intention: descente
+    slots_compatibles: [descente]
+    phases: [base_1, base_2, specifique]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 40
+    duree_max: 75
+    terrain: [descente_longue]
+    cout_ecc: modere
+    delai_ecc: 2
+    rpe_attendu: 5
+    tss_par_min: 0.65
+    distribution_zones: {1: 1.0}
+    d_plus_par_min: 8
+    d_moins_par_min: 8
+    profil:
+      plus_longue_montee: 250
+      plus_longue_descente: 250
+      pente_descente_pct: 8
+      technicite: 2
+    bornes: {n_reps_min: 2, n_reps_max: 5, duree_rep: 6, duree_recup: 8}
+    chaine: descente
+    rang_chaine: 0
+
+  - id: descente_technique
+    version: "1"
+    libelle: "Descente technique, pilotage"
+    famille: descente
+    intention: descente
+    slots_compatibles: [descente]
+    phases: [base_2, specifique]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 50
+    duree_max: 90
+    terrain: [descente_longue, technique]
+    cout_ecc: eleve
+    delai_ecc: 3
+    rpe_attendu: 6
+    tss_par_min: 0.75
+    distribution_zones: {1: 0.85, 2: 0.15}
+    d_plus_par_min: 9
+    d_moins_par_min: 9
+    profil:
+      plus_longue_montee: 400
+      plus_longue_descente: 400
+      pente_descente_pct: 15
+      pct_distance_pente_sup_20: 0.20
+      technicite: 4
+    bornes: {n_reps_min: 3, n_reps_max: 6, duree_rep: 7, duree_recup: 9}
+    prerequis:
+      a_deja_fait: {descente_habituation: 3}
+    chaine: descente
+    rang_chaine: 1
+    predecesseur: descente_habituation
+
+  - id: descente_rapide
+    version: "1"
+    libelle: "Descente rapide, allure de course"
+    famille: descente
+    intention: descente
+    slots_compatibles: [descente]
+    phases: [specifique]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 55
+    duree_max: 95
+    terrain: [descente_longue, technique]
+    cout_ecc: eleve
+    delai_ecc: 3
+    rpe_attendu: 8
+    tss_par_min: 0.95
+    distribution_zones: {1: 0.65, 2: 0.20, 3: 0.15}
+    d_plus_par_min: 9
+    d_moins_par_min: 9
+    profil:
+      plus_longue_montee: 500
+      plus_longue_descente: 500
+      pente_descente_pct: 18
+      pct_distance_pente_sup_20: 0.30
+      technicite: 5
+    bornes: {n_reps_min: 3, n_reps_max: 6, duree_rep: 8, duree_recup: 10}
+    prerequis:
+      volume_7j_min: 260
+      a_deja_fait: {descente_technique: 3}
+    chaine: descente
+    rang_chaine: 2
+    predecesseur: descente_technique
+
+  # ===========================================================================
+  # TECHNIQUE ET RENFORCEMENT
+  # ===========================================================================
+
+  - id: technique_sentier
+    version: "1"
+    libelle: "Pilotage sur sentier technique, allure facile"
+    famille: endurance
+    intention: technique
+    slots_compatibles: [facile]
+    phases: [base_1, base_2, specifique]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 40
+    duree_max: 80
+    terrain: [technique]
+    cout_ecc: faible
+    delai_ecc: 2
+    rpe_attendu: 4
+    tss_par_min: 0.55
+    distribution_zones: {1: 1.0}
+    d_plus_par_min: 7
+    d_moins_par_min: 7
+    profil:
+      plus_longue_montee: 200
+      plus_longue_descente: 200
+      pente_descente_pct: 12
+      pct_distance_pente_sup_20: 0.15
+      technicite: 5
+
+  - id: renfo_general
+    version: "1"
+    libelle: "Renforcement general"
+    famille: renforcement
+    intention: force_specifique
+    slots_compatibles: [facile]
+    phases: [base_1, base_2, specifique, affutage]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 25
+    duree_max: 50
+    terrain: []
+    cout_ecc: nul
+    delai_ecc: 0
+    rpe_attendu: 5
+    tss_par_min: 0.35
+    distribution_zones: {1: 1.0}
+    bornes: {n_reps_min: 2, n_reps_max: 4, duree_rep: 8, duree_recup: 2}
+
+  - id: renfo_excentrique
+    version: "1"
+    libelle: "Renforcement excentrique quadriceps"
+    famille: renforcement
+    intention: descente
+    slots_compatibles: [facile]
+    phases: [base_1, base_2]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 25
+    duree_max: 45
+    terrain: []
+    cout_ecc: eleve
+    delai_ecc: 3
+    rpe_attendu: 6
+    tss_par_min: 0.40
+    distribution_zones: {1: 1.0}
+    profil:
+      pente_descente_pct: 20
+      technicite: 1
+    bornes: {n_reps_min: 3, n_reps_max: 5, duree_rep: 5, duree_recup: 2}
+    prerequis:
+      anciennete_min: 1
