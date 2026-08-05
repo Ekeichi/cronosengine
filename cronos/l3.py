@@ -190,10 +190,18 @@ def degrader(
         duree = max(min(duree, seance.duree), 0.0)
 
     ratio = duree / seance.duree if seance.duree > 0 else 0.0
+    # `temps_par_zone` est recalcule depuis les NOUVELLES repetitions, pas
+    # simplement mis a l'echelle : retirer une repetition sans retirer le temps
+    # intense correspondant ferait diverger la seance prescrite et la seance
+    # comptee — la meme incoherence que celle corrigee dans `Archetype`.
+    if archetype is not None:
+        temps_par_zone = archetype.temps_par_zone(duree, parametres.get("n_reps"))
+    else:
+        temps_par_zone = {z: m * ratio for z, m in seance.temps_par_zone.items()}
     return replace(
         seance,
         duree=duree,
-        temps_par_zone={z: m * ratio for z, m in seance.temps_par_zone.items()},
+        temps_par_zone=temps_par_zone,
         d_plus=seance.d_plus * ratio,
         d_moins=seance.d_moins * ratio,
         parametres=parametres,

@@ -236,6 +236,46 @@ pas de moteur.
 
 ---
 
+## H-07 — La séance prescrite et la séance comptée doivent être la même *(gap)*
+
+`distribution_zones` était une **fraction fixe** du catalogue, alors que `n_reps`
+varie avec la durée du slot et le niveau de l'athlète. Les deux ne pouvaient pas
+rester d'accord : **57 séances sur 135** décrivaient deux séances différentes,
+12,6 min d'écart en moyenne, jusqu'à 24.
+
+| archétype | prescrit | compté (avant) |
+|---|---|---|
+| `descente_technique` | 4 × 7 min = 28 min | 11 min |
+| `cote_force_lente` | 6 × 2 min = 12 min | 30 min |
+| `seuil_continu` | 2 × 8 min = 16 min | 30 min |
+
+Ça rendait le plan **trompeur**, pas seulement imprécis : tout l'aval — plancher
+de zone 1 de §4, compteur de séances Z2/Z3, `temps_zone_7j`, `srpe_ratio` — se
+calculait sur la distribution déclarée pendant que l'athlète exécutait les
+répétitions. Un plan « valide » pouvait être un plan que personne ne faisait.
+
+**Choix retenu** — `temps_par_zone` est **dérivé** de la paramétrisation pour les
+séances à intervalles : le travail vaut `n_reps × duree_rep`, il se répartit entre
+les zones hors Z1 dans les proportions déclarées, et tout le reste
+(échauffement, récupérations, retour au calme) est en Z1. Les deux descriptions
+ne peuvent plus diverger — c'est une propriété de construction, pas un invariant
+à surveiller.
+
+Deux cas conservent les fractions déclarées, et c'est correct :
+
+- les séances **continues** (`duree_rep == 0`) — une sortie longue progressive
+  n'a pas de séries ;
+- les séances à séries **sans zone hors Z1** — les séries de `renfo_general` sont
+  du travail de force, pas de l'intensité cardiaque.
+
+La même correction s'appliquait à `l3.degrader`, qui retirait une répétition sans
+retirer le temps intense correspondant.
+
+**Effet mesuré** : 0 séance incohérente, aucune violation nouvelle, planchers de
+zone 1 tenus partout (72 % au minimum hebdomadaire, pour un seuil à 70 %).
+
+---
+
 ## Ce qui reste faux et le restera jusqu'à calibration
 
 - **`tss_par_min`** : placeholders (§8). Le budget de charge est faux, donc `ctl`,

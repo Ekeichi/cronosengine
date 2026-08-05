@@ -125,8 +125,46 @@ class Archetype:
                 "descente (intention descente ou terrain descente_longue)"
             )
 
-    def temps_par_zone(self, duree: float) -> dict[Zone, float]:
-        return {z: duree * part for z, part in self.distribution_zones.items()}
+    @property
+    def est_intervalle(self) -> bool:
+        """Seance dont le travail est structure en repetitions chiffrees."""
+        return self.bornes.duree_rep > 0
+
+    def temps_par_zone(
+        self, duree: float, n_reps: float | None = None
+    ) -> dict[Zone, float]:
+        """Repartition du temps par zone pour une seance de cette duree.
+
+        Pour une seance a INTERVALLES, la repartition est DERIVEE de la
+        parametrisation : le temps de travail vaut `n_reps * duree_rep`, il se
+        repartit entre les zones hors Z1 dans les proportions declarees, et tout
+        le reste (echauffement, recuperations, retour au calme) est en Z1.
+
+        C'est la correction d'une incoherence de fond : `distribution_zones`
+        etait une fraction FIXE alors que `n_reps` varie avec la duree du slot et
+        le niveau de l'athlete. Les deux descriptions de la meme seance ne
+        pouvaient pas rester d'accord — 57 seances sur 135 divergeaient, de
+        12,6 min en moyenne. L'athlete executait les repetitions pendant que le
+        moteur comptait les fractions : un plan "valide" pouvait etre un plan que
+        personne ne faisait.
+
+        Pour une seance continue (`duree_rep == 0`), ou sans zone hors Z1 (le
+        renforcement : ses series ne sont pas de l'intensite cardiaque), les
+        fractions declarees restent la source de verite.
+        """
+        part_z1 = self.distribution_zones.get(Zone.Z1, 0.0)
+        hors_z1 = 1.0 - part_z1
+        if n_reps is None or not self.est_intervalle or hors_z1 <= 1e-9:
+            return {z: duree * part for z, part in self.distribution_zones.items()}
+
+        travail = min(n_reps * self.bornes.duree_rep, duree)
+        repartition = {
+            z: travail * (part / hors_z1)
+            for z, part in self.distribution_zones.items()
+            if z is not Zone.Z1
+        }
+        repartition[Zone.Z1] = duree - travail
+        return repartition
 
     @property
     def est_qualite(self) -> bool:

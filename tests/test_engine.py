@@ -12,7 +12,7 @@ from cronos.l2 import terme_specificite
 from cronos.readiness import CanalReadiness, Readiness
 import pytest
 
-from cronos.types import Action, Jour, Phase, SlotType, Statut, Terrain
+from cronos.types import Action, Jour, Phase, SlotType, Statut, Terrain, Zone
 from cronos.validator import REGLES_HORS_SPEC, Regle
 
 PARAMS = fx.params()
@@ -469,3 +469,81 @@ def test_l3_est_neutre_sur_un_plan_projete():
     )
     assert etat.srpe_ratio == 1.0
     assert lever_drapeaux(None, etat, PARAMS) == []
+
+
+def test_la_seance_prescrite_et_la_seance_comptee_sont_la_meme():
+    """La seance que l'athlete execute et celle que le moteur comptabilise ne
+    peuvent pas diverger.
+
+    `distribution_zones` etait une fraction FIXE alors que `n_reps` varie avec la
+    duree du slot et le niveau de l'athlete : 57 seances sur 135 decrivaient deux
+    seances differentes, de 12,6 min d'ecart en moyenne. Tout l'aval — plancher
+    de zone 1, compteur Z2/Z3, `temps_zone_7j`, `srpe_ratio` — se calculait sur
+    la distribution declaree pendant que l'athlete faisait les repetitions.
+    """
+    resultat = _plan()
+    for seance in resultat.plan.seances:
+        archetype = CATALOGUE[seance.archetype_id]
+        n_reps = seance.parametres.get("n_reps")
+        if not archetype.est_intervalle or not n_reps:
+            continue
+        if archetype.distribution_zones.get(Zone.Z1, 0.0) >= 1.0:
+            continue  # series de renforcement : pas de l'intensite cardiaque
+        travail = n_reps * archetype.bornes.duree_rep
+        hors_z1 = seance.duree - seance.temps_par_zone.get(Zone.Z1, 0.0)
+        assert abs(travail - hors_z1) < 1e-6, (
+            f"{seance.seance_prevue_id} : {travail:.1f} min prescrits, "
+            f"{hors_z1:.1f} min comptes"
+        )
+
+
+def test_le_temps_intense_suit_les_repetitions():
+    """Deux fois plus de repetitions, deux fois plus de temps hors zone 1."""
+    archetype = CATALOGUE["seuil_continu"]
+    court = archetype.temps_par_zone(75.0, n_reps=2)
+    long = archetype.temps_par_zone(75.0, n_reps=4)
+    assert long[Zone.Z3] == 2 * court[Zone.Z3]
+    assert court[Zone.Z1] > long[Zone.Z1]
+    for repartition in (court, long):
+        assert abs(sum(repartition.values()) - 75.0) < 1e-9
+
+
+def test_les_series_de_renforcement_ne_sont_pas_de_l_intensite():
+    """`renfo_general` a des repetitions mais aucune zone hors Z1 : ses series
+    sont du travail de force, pas de l'intensite cardiaque."""
+    archetype = CATALOGUE["renfo_general"]
+    assert archetype.est_intervalle
+    assert archetype.temps_par_zone(45.0, n_reps=4) == {Zone.Z1: 45.0}
+
+
+def test_une_seance_continue_garde_ses_fractions_declarees():
+    """Sans structure de repetitions, la distribution declaree reste la source
+    de verite : une sortie longue progressive n'a pas de series."""
+    archetype = CATALOGUE["sl_progressive"]
+    assert not archetype.est_intervalle
+    repartition = archetype.temps_par_zone(120.0, n_reps=1)
+    assert repartition[Zone.Z2] == 120.0 * archetype.distribution_zones[Zone.Z2]
+
+
+def test_degrader_recalcule_le_temps_intense_depuis_les_nouvelles_repetitions():
+    """Retirer une repetition sans retirer le temps intense correspondant
+    recreerait l'incoherence, cote L3 cette fois."""
+    from cronos.l3 import degrader
+    from cronos.plan import seance_depuis_archetype
+
+    archetype = CATALOGUE["seuil_continu"]
+    prevue = seance_depuis_archetype(
+        "s1",
+        fx.slot(type_=SlotType.QUALITE, duree=75.0),
+        archetype,
+        75.0,
+        0,
+        {"n_reps": 4.0},
+    )
+    allegee = degrader(prevue, CATALOGUE, PARAMS)
+
+    attendu = allegee.parametres["n_reps"] * archetype.bornes.duree_rep
+    hors_z1 = allegee.duree - allegee.temps_par_zone[Zone.Z1]
+    assert allegee.parametres["n_reps"] < prevue.parametres["n_reps"]
+    assert abs(hors_z1 - attendu) < 1e-9
+    assert hors_z1 < prevue.duree - prevue.temps_par_zone[Zone.Z1]

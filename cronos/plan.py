@@ -109,7 +109,12 @@ def seance_depuis_archetype(
     cout_ecc_points: int,
     parametres: dict[str, float] | None = None,
 ) -> SeancePrevue:
-    """Materialise un archetype a une duree donnee. Aucune decision ici."""
+    """Materialise un archetype a une duree donnee. Aucune decision ici.
+
+    `temps_par_zone` est derive de `n_reps` : la seance comptee par le moteur et
+    la seance prescrite a l'athlete sont la meme.
+    """
+    parametres = dict(parametres or {})
     return SeancePrevue(
         seance_prevue_id=seance_prevue_id,
         date=slot.date,
@@ -117,13 +122,13 @@ def seance_depuis_archetype(
         archetype_id=archetype.id,
         archetype_version=archetype.version,
         duree=duree,
-        temps_par_zone=archetype.temps_par_zone(duree),
+        temps_par_zone=archetype.temps_par_zone(duree, parametres.get("n_reps")),
         d_plus=archetype.d_plus_par_min * duree,
         d_moins=archetype.d_moins_par_min * duree,
         cout_ecc_points=cout_ecc_points,
         rpe_attendu=archetype.rpe_attendu,
         est_qualite=archetype.est_qualite,
-        parametres=dict(parametres or {}),
+        parametres=parametres,
     )
 
 
