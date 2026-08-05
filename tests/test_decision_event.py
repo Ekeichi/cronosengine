@@ -172,16 +172,59 @@ def test_les_decision_id_sont_deterministes():
     assert a.decision_id == b.decision_id
 
 
-def test_la_generation_emet_un_evenement_par_seance():
+def test_la_generation_emet_une_selection_par_seance():
     resultat = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
-    evenements = resultat.journal.evenements
-    assert len(evenements) == len(resultat.plan.seances)
-    assert all(e.niveau is Niveau.L2 for e in evenements)
-    # Chaque seance est retrouvable par son identifiant.
+    selections = [
+        e for e in resultat.journal.evenements if e.action is ActionEvent.SELECTION
+    ]
+    assert len(selections) == len(resultat.plan.seances)
+    assert all(e.niveau is Niveau.L2 for e in resultat.journal.evenements)
+
+
+def test_la_selection_logue_l_argmax_meme_quand_le_plan_retient_autre_chose():
+    """La passe de reconciliation slot/plan (H-01) peut ecarter l'argmax.
+    L'evenement de selection ne doit PAS etre amende : sans lui on ignorerait ce
+    que le score voulait, et la piste d'audit serait fausse la ou elle sert."""
+    resultat = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    reparations = [
+        e for e in resultat.journal.evenements if e.action is ActionEvent.REPARATION
+    ]
+    assert reparations, "aucune reparation : le test ne prouve rien"
+
+    par_id = {e.decision_id: e for e in resultat.journal.evenements}
+    final = {s.seance_prevue_id: s.archetype_id for s in resultat.plan.seances}
+    for reparation in reparations:
+        origine = par_id[reparation.remplace]
+        assert origine.action is ActionEvent.SELECTION
+        # L'origine porte le classement et l'argmax, la reparation le plan reel.
+        assert origine.candidats
+        assert origine.choisi.archetype_id != reparation.choisi.archetype_id
+        assert final[reparation.seance_prevue_id] == reparation.choisi.archetype_id
+        assert reparation.raison
+
+
+def test_les_reparations_sont_denombrables_par_regle():
+    """C'est l'interet de conserver les deux evenements : une contrainte
+    systematiquement en conflit avec le score est une contrainte mal calibree."""
+    import re
+
+    resultat = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    regles = [
+        m
+        for e in resultat.journal.evenements
+        if e.action is ActionEvent.REPARATION
+        for m in re.findall(r"R\d+\w*", e.raison)
+    ]
+    assert regles, "les raisons de reparation ne citent aucune regle"
+
+
+def test_chaque_seance_est_retrouvable_par_son_identifiant():
+    resultat = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
     for seance in resultat.plan.seances:
         lies = resultat.journal.pour_seance(seance.seance_prevue_id)
-        assert len(lies) == 1
-        assert lies[0].choisi.archetype_id == seance.archetype_id
+        assert lies
+        # Le dernier evenement du slot decrit toujours le plan reel.
+        assert lies[-1].choisi.archetype_id == seance.archetype_id
 
 
 def test_le_journal_se_serialise_en_jsonl():

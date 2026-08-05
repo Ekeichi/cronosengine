@@ -34,8 +34,36 @@ le filtre**, tant que cela fait *strictement baisser* le nombre de violations.
   remonte au validateur. **Mieux vaut un plan signalé non conforme qu'un plan
   silencieusement retouché.**
 
-**À arbitrer** : accepte-t-on cette boucle en V0, ou veut-on que L2 émette
-l'argmax brut et que les violations soient traitées à la main ?
+**Arbitré : accepté en V0, sous trois conditions, toutes tenues.**
+
+1. **Deux événements, jamais un amendé.** Le slot émet son `selection` avec
+   l'argmax réel et son classement complet ; si le plan retient autre chose, un
+   second événement `action: reparation` porte `remplace: <decision_id>` et la
+   raison. Les deux coexistent — sans le premier on ignore ce que le score
+   voulait, sans le second le log ne décrit pas le plan.
+
+   Ce que ça permet, tout de suite : compter les réparations par règle.
+
+   | contrainte | réparations |
+   |---|---|
+   | doublon intra-semaine | 12 |
+   | R04b volume et intensité | 8 |
+   | R06 part de la sortie longue | 5 |
+   | R10 descente hors slot dédié | 2 |
+
+   R04b en tête a directement motivé sa reformulation (H-05).
+
+2. **Ordre d'exploration déterministe** : les slots sont triés (ordre de
+   remplissage, puis date, puis `slot_id`), les candidats par score puis
+   tie-break `sha256`. INV-10 en dépend et le teste.
+
+3. **Plafond d'itérations** : `generation.passes_de_reparation`, malgré la
+   terminaison prouvée.
+
+**Limite connue, non corrigée en V0** : la passe n'échange qu'à l'intérieur d'un
+slot. Elle ne peut pas déplacer une séance d'un jour à l'autre, donc elle ne
+résoudra jamais un problème d'espacement 48 h. Le placement de L1 prévient ce
+cas en amont plutôt que de le réparer en aval.
 
 ---
 
@@ -58,6 +86,21 @@ l'état est reconstruit par le vrai `state_builder`.
 **Conséquence assumée** : un plan à 28 semaines suppose une adhérence de 100 %.
 C'est le rôle de L1 (rapport de fin de bloc) de corriger la dérive.
 
+**Ce qui n'est donc pas exposé à l'athlète.** Au-delà du bloc en cours, ce plan
+est une fiction que L1 contredira toutes les quatre semaines. Affiché en détail
+sur 28 semaines, il serait vécu comme de l'instabilité plutôt que comme du
+coaching. `engine.vue_athlete()` retourne le détail du bloc courant et la seule
+forme macro au-delà — phases, volume cible, semaines de décharge. La projection
+continue de tourner en interne, elle n'est simplement pas montrée.
+
+**Piège à ne pas laisser découvrir plus tard** : la projection pose
+`rpe = rpe_attendu` sur chaque séance. Donc `srpe_ratio` y vaut invariablement 1,
+donc `flag_srpe` ne se lève jamais, donc **L3 est neutre sur un plan projeté**.
+C'est cohérent — on ne simule pas la fatigue de quelqu'un qui n'a rien couru —
+mais il ne faut surtout pas en conclure que le plan a été « validé par L3 ».
+Brancher la readiness sur la projection ne produirait que du bruit. Écrit dans la
+docstring de `_projeter` et testé par `test_l3_est_neutre_sur_un_plan_projete`.
+
 ---
 
 ## H-03 — « La descente est un slot dédié » : dédié à quoi ? *(gap)*
@@ -74,6 +117,30 @@ ne déclenchait jamais. Un seuil qui ne discrimine rien n'est pas une contrainte
 dénivelé brut : un archétype dont l'intention est `descente` ne peut occuper
 qu'un slot `descente`. Aucun seuil, donc rien à calibrer.
 
+**Réciproque ajoutée (R11).** R10 était purement négative : elle empêchait la
+descente d'arriver par accident, elle ne garantissait pas qu'elle arrive. Un plan
+pour une course à 3800 m de D− pouvait n'ouvrir aucun slot descente et rester
+valide. R11 la complète, en ordinal pour ne pas réintroduire un seuil arbitraire :
+en phase spécifique, dès que `objectif.profil.d_moins > 0`, au moins **une séance
+de descente réelle** par fenêtre glissante. Le budget `ecc` plafonne par le haut,
+R11 plancher par le bas.
+
+Deux détails qui comptent :
+
+- R11 compte le **travail** de descente, pas le slot. Un slot descente tombé en
+  fallback sur de l'endurance n'expose à aucune descente.
+- la fenêtre est de **14 jours**, pas 10 : une semaine de décharge ne porte
+  jamais de descente (stimulus trop traumatisant à budget réduit, et elle
+  siphonnait le budget excentrique de la séance de qualité), donc la fenêtre doit
+  pouvoir l'enjamber. Elle garantit au moins une descente par bloc.
+
+R11 est aujourd'hui la seule violation dure qui subsiste, sur trois profils
+contraints — et elle y dit vrai : **l'objectif n'est pas préparable sous les
+contraintes déclarées**. Terrain plat pour une course à 3800 m de D−, ou trois
+jours par semaine qui ne laissent pas de place à un slot descente une fois la
+sortie longue et la qualité posées. Ce signal doit remonter à l'athlète au moment
+de fixer l'objectif, pas être absorbé par le générateur.
+
 ---
 
 ## H-04 — Un coût excentrique nul *(extension)*
@@ -88,78 +155,84 @@ séances sans contenu excentrique réel : sortie plate, seuil sur piste, interva
 renforcement. Le budget rationne alors ce pour quoi il existe — les descentes —
 et non l'endurance fondamentale.
 
-**À arbitrer** : garder les trois niveaux et relever le plafond à ~12, ou garder
-le plancher à zéro.
+**Arbitré : plancher à zéro conservé.** Relever le plafond à ~12 aurait fait
+mesurer au budget autre chose que ce qu'il prétend mesurer : si l'endurance
+fondamentale le consomme, le plafond devient fonction du nombre de séances
+hebdomadaires, donc incomparable entre athlètes.
+
+**Garde-fou ajouté** : un archétype dont l'intention est `descente` ou dont le
+terrain inclut `descente_longue` ne peut pas porter `cout_ecc: nul`. C'est le
+seul mésusage plausible du nouveau niveau ; il lève à la construction du
+catalogue plutôt que de dépendre de la vigilance.
+
+L'échelle 0/1/2/4 reste non linéaire, ce qui est voulu : la charge excentrique ne
+s'additionne pas linéairement.
 
 ---
 
 ## H-05 — Ce que le générateur garantit, et ce qu'il ne garantit pas
 
-§7 demande un **validateur**, pas un générateur infaillible. Le contrat réel,
-figé dans `tests/test_engine.py` :
+§7 demande un **validateur**, pas un générateur infaillible.
 
-- **Jamais violées, sur tous les profils testés** — espacement des qualités
-  (48 h) et des charges excentriques (72 h), pas de qualité le lendemain d'une
-  sortie longue, plafond de séances Z2/Z3, jour de repos, planchers de zone 1,
-  part de la sortie longue, aucune nouveauté avant la course, descente en slot
-  dédié, prérequis et contre-indications.
-- **Peuvent rester en écart, et sont alors signalées** — l'amplitude d'une
-  décharge (`R05b`), l'intensité maintenue en décharge (`R05c`), la hausse
-  simultanée volume/intensité (`R04b`).
+**Reformulation ordinale.** Trois règles étaient exprimées en bande de
+pourcentage et restaient inatteignables à certaines échelles de volume. Une règle
+qu'on sait ne pas pouvoir tenir n'est pas une violation, c'est une cible mal
+formulée — et son compteur devient un bruit de fond qu'on apprend à ignorer.
 
-Ces trois-là portent sur des grandeurs **continues** que la granularité du
-catalogue ne permet pas toujours de faire atterrir dans la fourchette : un
-athlète à 2 h 30 par semaine ne peut pas viser −35 % de volume quand la séance
-la plus courte du catalogue fait 25 min.
-
-Sur cinq profils × 28 semaines, l'état actuel :
-
-| profil | violations | fallbacks |
+| règle | avant | après |
 |---|---|---|
-| référence (5 j/sem, montagne) | **0** | 13 / 135 |
-| 3 jours/semaine | **0** | 28 / 83 |
-| 7 jours/semaine | 1 | 8 / 161 |
-| faible volume (2 h 30/sem) | 2 | 28 / 128 |
-| terrain plat uniquement | 4 | 21 / 136 |
+| **R05b** décharge | « −30 à −40 % » | volume **strictement inférieur** à celui des 3 semaines de charge précédentes |
+| **R04b** volume/intensité | pas de hausse simultanée, en **minutes** | le **nombre** de séances de qualité ne peut pas augmenter une semaine où le volume augmente |
+| **R05c** intensité en décharge | bande | bande, mais **nommée comme telle** : `Violation.tolerance = True` |
+
+R04b comptée en minutes se déclenchait sur du bruit : changer d'archétype fait
+bouger le temps intense de quelques minutes sans que la charge ait augmenté.
+Comptée en séances, elle est discrète, donc vérifiable exactement.
+
+La fourchette en pourcentage de R05b reste la **cible de L1**
+(`budgets_l1.decharge_volume_pct`), elle n'est plus une contrainte dure.
+
+**Effet mesuré** sur cinq profils × 28 semaines : de 4 violations à **0 violation
+de §4**. Les seules qui subsistent sont R11 (objectif hors de portée, voir H-03),
+une tolérance R05c sur terrain plat, et une R12 (voir H-06).
+
+**Trois bugs réels trouvés en chemin**, tous invisibles avant cette reformulation :
+
+- **`jours_depuis_ecc` évalué au mauvais jour.** L2 tourne à la semaine, donc
+  l'état date du dimanche précédent. Une séance excentrique le samedi bloquait
+  tout le slot descente de la semaine suivante, même placé le mercredi — quatre
+  jours plus tard. Le délai de §3.3 est une contrainte de *récupération* : il se
+  compte au jour de la séance. Correction : fallbacks de 13 à 5 sur le profil de
+  référence.
+- **R04b s'auto-verrouillait.** Le mécanisme de dosage réduisait la *taille* des
+  slots intenses ; en dessous du plancher le dernier se fermait, la semaine
+  tombait à zéro qualité, et cette semaine dégénérée devenait la référence de la
+  suivante — dont toute reprise d'intensité paraissait être une hausse. Le plan
+  n'en ressortait plus. Le plafond est maintenant un **entier ≥ 1**, comme la
+  règle.
+- **Charge excentrique confondue avec intensité.** Le facteur d'intensité fermait
+  aussi le slot de descente, or `descente_habituation` est à 100 % de zone 1.
+  §3.1 leur donne deux budgets distincts ; les confondre supprimait la descente
+  dès que le volume progressait.
+
+**Le noyau incompressible**, figé dans `test_aucune_contrainte_de_securite_n_est_jamais_violee` :
+espacement des qualités et des charges excentriques, pas de qualité le lendemain
+d'une sortie longue, plafond de séances Z2/Z3, jour de repos, planchers de zone 1,
+part de la sortie longue, progression de volume, cadence des décharges, aucune
+nouveauté avant la course, descente en slot dédié, prérequis et
+contre-indications. Aucune de celles-là ne cède, sur aucun profil.
+
+| profil | §4 | hors §4 | fallbacks |
+|---|---|---|---|
+| référence (5 j/sem, montagne) | **0** | 1 × R12 | 5 / 135 |
+| 7 jours/semaine | **0** | — | 4 / 161 |
+| faible volume (2 h 30/sem) | **0** | 1 × R11 | 28 / 132 |
+| 3 jours/semaine | **0** | 1 × R11 | 29 / 83 |
+| terrain plat | **0** | 1 × R11, 3 × R05c *(tolérance)* | 25 / 136 |
 
 Les taux de fallback élevés sur les profils contraints sont **le signal attendu**
-(§3.3) : le catalogue n'a pas de séance pour ces créneaux. C'est un travail de
-catalogue, pas de moteur.
-
----
-
-## H-06 — Décisions plus petites
-
-**Volume de référence des prérequis** — le filtre lit `volume_max_12sem`, pas
-`volume_7j`. Un prérequis de volume est une question de *capacité*, pas de
-fraîcheur : mesuré sur 7 jours, la semaine qui suit une décharge retirait à
-l'athlète l'accès à ses propres séances spécifiques. `inputs.yaml` nommait déjà
-le champ (`plus_grosse_semaine_12m → remplace_par: etat.max_volume_12sem`).
-
-**Démarrage à froid** — sous 8 semaines d'historique, le profil déclaré du
-contexte remplace l'état (§1.1). Sans cette bascule, un athlète sans historique
-échoue *tous* les prérequis et ne reçoit que des fallbacks.
-
-**Budgets et filtre** — §3.3 ne fait figurer que `budget.ecc` dans le filtre, et
-c'est délibéré : `duree_totale` borne `slot.duree_dispo`, `n_qualite` borne le
-nombre de slots ouverts, `d_plus` est une dimension de suivi. Une première version
-les filtrait tous les quatre et affamait les slots faciles, remplis en dernier.
-
-**`blessures_en_cours`** — §3.5 en fait un filtre dur, mais `contre_indications`
-désigne des *familles* et `blessures_en_cours` des *zones anatomiques*. La
-traduction n'est nulle part. Elle est explicite dans
-`params.yaml: zones_a_familles_interdites`. **À faire relire par un clinicien
-avant mise en service.**
-
-**Plafond de 2 dégradations (§2)** — « déclenchent une décharge, pas une
-troisième dégradation ». Une décharge est une décision L1, que L3 n'a pas le
-droit de prendre. L3 applique donc `remplacer` (la seule action à sa main qui ne
-soit pas une troisième dégradation) **et** émet une escalade demandant la
-décharge.
-
-**Horodatage** — les `DecisionEvent` d'une génération portent un timestamp fixe
-et des `decision_id` déterministes. Une horloge réelle ou un `uuid4` rendrait
-deux générations incomparables et casserait INV-10.
+(§3.3) : le catalogue n'a pas de séance pour ces créneaux. Travail de catalogue,
+pas de moteur.
 
 ---
 

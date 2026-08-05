@@ -103,8 +103,8 @@ def _familles_interdites_par_blessure(
 ) -> frozenset[Famille]:
     table = params.get("zones_a_familles_interdites") or {}
     interdites: set[Famille] = set()
-    for zone in contexte.blessures_en_cours:
-        for nom in table.get(zone, []):
+    for blessure in contexte.blessures_en_cours:
+        for nom in table.get(blessure.zone, []):
             interdites.add(Famille(nom))
     return frozenset(interdites)
 
@@ -160,7 +160,14 @@ def _motif_de_rejet(
     cout = archetype.cout_ecc_points(table_ecc)
     if budget.ecc < cout:
         return Raison.BUDGET_ECC
-    if etat.jours_depuis_ecc < archetype.delai_ecc:
+    # `etat.jours_depuis_ecc` est date de `etat.date_reference` — la fin de la
+    # semaine precedente, puisque L2 tourne a la semaine. Le delai de §3.3 est une
+    # contrainte de RECUPERATION : il doit se compter au jour ou la seance aura
+    # lieu, pas au jour ou l'etat a ete calcule. Sans ce decalage, une seance
+    # excentrique le samedi bloquait tout le slot descente de la semaine suivante,
+    # meme place le mercredi, quatre jours plus tard.
+    ecart = max(0, (slot.date - etat.date_reference).days)
+    if etat.jours_depuis_ecc + ecart < archetype.delai_ecc:
         return Raison.DELAI_ECC
 
     if archetype.famille in contexte.contre_indications:

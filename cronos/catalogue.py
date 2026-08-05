@@ -111,6 +111,19 @@ class Archetype:
             raise ValueError(f"{self.id}: distribution_zones somme a {somme}, attendu 1")
         if self.bornes.n_reps_min > self.bornes.n_reps_max:
             raise ValueError(f"{self.id}: n_reps_min > n_reps_max")
+        # `CoutEcc.NUL` est une extension (HYPOTHESES.md, H-04) destinee aux
+        # seances sans contenu excentrique reel. Le seul mesusage plausible est
+        # de l'appliquer a du travail de descente, ce qui viderait de son sens le
+        # budget que §3.1 cree precisement pour rationner la descente. Interdit
+        # mecaniquement plutot que laisse a la vigilance.
+        if self.cout_ecc is CoutEcc.NUL and (
+            self.intention is Intention.DESCENTE
+            or Terrain.DESCENTE_LONGUE in self.terrain
+        ):
+            raise ValueError(
+                f"{self.id}: cout_ecc 'nul' incompatible avec un travail de "
+                "descente (intention descente ou terrain descente_longue)"
+            )
 
     def temps_par_zone(self, duree: float) -> dict[Zone, float]:
         return {z: duree * part for z, part in self.distribution_zones.items()}

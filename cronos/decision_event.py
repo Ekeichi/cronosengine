@@ -17,13 +17,13 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field, replace
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from .etat import Etat
 from .l2 import Candidat, Rejet, ResultatL2
 from .l3 import ResultatL3
-from .plan import Budgets
-from .types import Action, ActionEvent, Niveau, Phase, SlotType, Statut
+from .plan import Budgets, SeancePrevue
+from .types import Action, ActionEvent, Mode, Niveau, Phase, SlotType, Statut
 
 
 @dataclass(frozen=True)
@@ -150,6 +150,12 @@ class DecisionEvent:
     choisi: Choix | None = None
     action: ActionEvent = ActionEvent.SELECTION
     raison: str = ""
+    mode: Mode = Mode.GENERATION
+    #: Renseigne quand cet evenement ecarte une decision anterieure : le
+    #: `decision_id` de celle-ci. L'evenement d'origine n'est jamais amende — on
+    #: conserve les deux, donc on peut compter les reparations par regle et voir
+    #: quelle contrainte est systematiquement en conflit avec le score.
+    remplace: str | None = None
 
     #: Lien vers la seance emise. Cle de jointure avec `execution`.
     seance_prevue_id: str | None = None
@@ -165,12 +171,22 @@ class DecisionEvent:
         brut["timestamp"] = self.timestamp.isoformat()
         brut["niveau"] = self.niveau.value
         brut["action"] = self.action.value
+        brut["mode"] = self.mode.value
         if self.outcome is not None:
             brut["outcome"]["statut"] = self.outcome.statut.value
         return brut
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False, sort_keys=True, default=str)
+
+
+def horodatage_production() -> datetime:
+    """Heure reelle, pour les decisions L3 en production (Mode.PRODUCTION).
+
+    Isolee ici et non appelee dans `engine.generer_plan` : la generation doit
+    rester sans horloge (INV-10).
+    """
+    return datetime.now(timezone.utc)
 
 
 def _identifiant(niveau: Niveau, athlete_id: str, cle: str) -> str:
@@ -225,6 +241,48 @@ def evenement_l2(
     )
 
 
+def evenement_reparation(
+    athlete_id: str,
+    timestamp: datetime,
+    origine: DecisionEvent,
+    seance: SeancePrevue,
+    raison: str,
+    etat: Etat,
+    budgets: Budgets,
+    policy_version: str,
+    catalogue_version: str,
+) -> DecisionEvent:
+    """Second evenement emis quand la reconciliation slot/plan ecarte l'argmax.
+
+    L'evenement d'origine n'est PAS amende : on conserve les deux. C'est ce qui
+    permet de compter les reparations par regle, donc de reperer la contrainte
+    systematiquement en conflit avec le score — celle qui est mal calibree.
+
+    Aucun candidat n'est reloge ici : le classement est deja dans l'evenement
+    d'origine, que `remplace` designe.
+    """
+    return DecisionEvent(
+        decision_id=f"{origine.decision_id}-rep",
+        athlete_id=athlete_id,
+        timestamp=timestamp,
+        niveau=origine.niveau,
+        policy_version=policy_version,
+        catalogue_version=catalogue_version,
+        contexte=origine.contexte,
+        etat_snapshot=EtatSnapshot.depuis(etat, budgets),
+        choisi=Choix(
+            archetype_id=seance.archetype_id,
+            version=seance.archetype_version,
+            parametres=dict(seance.parametres),
+        ),
+        action=ActionEvent.REPARATION,
+        raison=raison,
+        mode=origine.mode,
+        remplace=origine.decision_id,
+        seance_prevue_id=seance.seance_prevue_id,
+    )
+
+
 _ACTION_VERS_EVENT = {
     Action.MAINTENIR: ActionEvent.MAINTENIR,
     Action.DEGRADER: ActionEvent.DEGRADER,
@@ -243,8 +301,14 @@ def evenement_l3(
     semaine_bloc: int,
     policy_version: str,
     catalogue_version: str,
+    mode: Mode = Mode.PRODUCTION,
 ) -> DecisionEvent:
-    """§5 pour une decision L3. Pas de candidats : L3 ne selectionne pas."""
+    """§5 pour une decision L3. Pas de candidats : L3 ne selectionne pas.
+
+    `mode` vaut PRODUCTION par defaut : une decision quotidienne porte l'heure
+    reelle, sinon elle n'est pas analysable dans le temps. La generation, elle,
+    doit rester sans horloge (INV-10) — d'ou le champ plutot qu'une convention.
+    """
     seance = resultat.seance
     raison = resultat.raison
     if resultat.escalades:
@@ -270,6 +334,7 @@ def evenement_l3(
         ),
         action=_ACTION_VERS_EVENT[resultat.action],
         raison=raison,
+        mode=mode,
         seance_prevue_id=seance.seance_prevue_id,
     )
 

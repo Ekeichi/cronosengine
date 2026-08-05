@@ -351,6 +351,54 @@ def test_escalade_sur_douleur_en_zone_recidivante():
     assert "suspension" in proposition.action_proposee
 
 
+def test_escalade_quand_une_blessure_traine_au_dela_du_delai_de_revue():
+    """§3.5 fait de `blessures_en_cours` un filtre dur sur une famille entiere.
+    Sans relance, l'athlete y reste enferme indefiniment. Le moteur ne leve
+    jamais le filtre seul — il reclame une confirmation."""
+    from cronos.contexte import Blessure
+
+    delai = PARAMS.i("escalade.blessure_delai_revue_jours")
+    recente = fx.contexte(
+        blessures_en_cours=(Blessure(zone="genou", depuis=JOUR - timedelta(days=3)),)
+    )
+    ancienne = fx.contexte(
+        blessures_en_cours=(
+            Blessure(zone="genou", depuis=JOUR - timedelta(days=delai + 1)),
+        )
+    )
+    for contexte, attendu in ((recente, False), (ancienne, True)):
+        escalades = evaluer_escalade(
+            JOUR, HistoriqueL3(), fx.etat(), contexte, CANAL_VIDE, PARAMS
+        )
+        presente = Declencheur.BLESSURE_A_REVOIR in {
+            e.declencheur for e in escalades
+        }
+        assert presente is attendu
+
+
+def test_une_blessure_ancienne_reste_bloquante_jusqu_a_confirmation():
+    """La relance n'est pas une expiration : le filtre continue de bloquer."""
+    from cronos.contexte import Blessure
+    from cronos.l2 import filtrer
+    from cronos.types import Famille, Phase
+
+    contexte = fx.contexte(
+        blessures_en_cours=(
+            Blessure(zone="quadriceps", depuis=JOUR - timedelta(days=365)),
+        )
+    )
+    candidats, _ = filtrer(
+        CATALOGUE,
+        fx.slot(type_=SlotType.DESCENTE, duree=90.0),
+        Phase.SPECIFIQUE,
+        contexte,
+        fx.etat(acquis={"descente_habituation": 3}),
+        fx.budgets(),
+        PARAMS,
+    )
+    assert not any(a.famille is Famille.DESCENTE for a in candidats)
+
+
 def test_pas_d_escalade_sur_une_douleur_hors_zone_recidivante():
     etat = fx.etat(
         douleurs_recentes=(DouleurSignalee(zone="epaule", niveau=5, date=JOUR),)

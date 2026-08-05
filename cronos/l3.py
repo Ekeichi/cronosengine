@@ -247,6 +247,7 @@ class Declencheur:
     DEGRADATIONS_REPETEES = "3_degradations_en_7_jours"
     ADHERENCE_BASSE = "adherence_sous_60pct_sur_2_semaines"
     DOULEUR_RECIDIVANTE = "douleur_4_sur_zone_recidivante"
+    BLESSURE_A_REVOIR = "blessure_en_cours_depuis_plus_du_delai_de_revue"
     PLAFOND_DEGRADATIONS = "plafond_de_2_degradations_consecutives"
 
 
@@ -309,6 +310,24 @@ def evaluer_escalade(
                 detail=f"adherence {etat.adherence_14j:.0%}",
             )
         )
+
+    # Une blessure declaree bloque une famille entiere par filtre dur (§3.5).
+    # Sans relance, l'athlete y reste enferme : le moteur ne leve jamais le
+    # filtre de lui-meme, il reclame une confirmation.
+    delai_revue = params.i("escalade.blessure_delai_revue_jours")
+    for blessure in contexte.blessures_en_cours:
+        if blessure.a_revoir(jour, delai_revue):
+            anciennete = (jour - blessure.depuis).days
+            escalades.append(
+                Escalade(
+                    declencheur=Declencheur.BLESSURE_A_REVOIR,
+                    action_proposee="confirmer_ou_lever_la_blessure",
+                    detail=(
+                        f"{blessure.zone} declaree depuis {anciennete} jours "
+                        f"(delai de revue : {delai_revue})"
+                    ),
+                )
+            )
 
     seuil_douleur = params.i("escalade.douleur_seuil")
     zones_recidivantes = {z.zone for z in contexte.zones_recidivantes}

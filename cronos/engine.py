@@ -27,6 +27,8 @@ from .decision_event import (
     JournalDecisions,
     evenement_l2,
     evenement_l3,
+    evenement_reparation,
+    horodatage_production,
 )
 from .etat import Etat
 from .l0 import SemaineMacro, construire_macro
@@ -38,11 +40,12 @@ from .plan import Budgets, Plan, SeancePrevue, SemainePlan
 from .readiness import CANAL_VIDE, CanalReadiness
 from .state_builder import construire_etat
 from .execution import Execution, JournalExecutions
-from .types import ORDRE_REMPLISSAGE, SlotType, Statut
+from .types import ORDRE_REMPLISSAGE, Mode, SlotType, Statut
 from .validator import Violation, valider
 
-#: Horodatage fixe des DecisionEvent quand aucun n'est fourni. Une horloge reelle
-#: casserait la comparabilite bit-a-bit de deux generations (INV-10).
+#: Horodatage fixe des DecisionEvent de GENERATION. Une horloge reelle casserait
+#: la comparabilite bit-a-bit de deux generations (INV-10). Les decisions L3 en
+#: PRODUCTION portent au contraire l'heure reelle : voir `piloter_jour`.
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
@@ -92,14 +95,14 @@ def _remplir_semaine(
     redemande donc a L1 de doser, cette fois sur le volume realisable.
     """
     plafond_sl: float | None = None
-    facteur_intensite: float | None = None
+    plafond_qualite: int | None = None
     enveloppe = budgets
-    meilleur: tuple[int, SemainePlan, dict, list[str]] | None = None
+    meilleur: tuple[int, SemainePlan, dict, list[str], dict[str, str]] | None = None
 
     for _ in range(params.i("generation.passes_de_dosage")):
-        semaine, resultats, fallbacks = _un_passage(
+        semaine, resultats, fallbacks, deviations = _un_passage(
             semaine_macro, enveloppe, contexte, etat, catalogue, plan_prefixe,
-            date_course, policy_version, params, plafond_sl, facteur_intensite,
+            date_course, policy_version, params, plafond_sl, plafond_qualite,
         )
         n_violations = len(
             valider(
@@ -114,22 +117,38 @@ def _remplir_semaine(
                 params=params,
             )
         )
-        if meilleur is None or n_violations < meilleur[0]:
-            meilleur = (n_violations, semaine, resultats, fallbacks)
+        # `<=` et non `<` : a nombre de violations egal, on garde la passe la
+        # plus recente. Les corrections de dosage ont ete calculees pour une
+        # raison ; les jeter au profit d'une passe anterieure equivalente
+        # annulerait un gel de volume ou un plafond de qualite deja applique.
+        # La boucle est bornee, donc pas d'oscillation infinie.
+        if meilleur is None or n_violations <= meilleur[0]:
+            meilleur = (n_violations, semaine, resultats, fallbacks, deviations)
         if n_violations == 0:
             break
 
         nouveau_sl = _plafond_sortie_longue(semaine, params)
-        nouveau_int = _facteur_intensite(
-            semaine, plan_prefixe, facteur_intensite, params
-        )
+        nouveau_q = _plafond_qualite(semaine, plan_prefixe)
         correction = _correction_decharge(semaine, plan_prefixe, params)
-        if nouveau_sl is None and nouveau_int is None and correction is None:
+        if nouveau_sl is None and nouveau_q is None and correction is None:
             break
         plafond_sl = nouveau_sl if nouveau_sl is not None else plafond_sl
-        facteur_intensite = (
-            nouveau_int if nouveau_int is not None else facteur_intensite
-        )
+        if nouveau_q is not None:
+            plafond_qualite, geler = nouveau_q
+            if geler:
+                # On ne peut plus baisser la qualite : c'est le volume qui gele.
+                reference = next(
+                    (w for w in reversed(plan_prefixe) if not w.est_decharge), None
+                )
+                if reference is not None:
+                    enveloppe = Budgets(
+                        duree_totale=min(
+                            enveloppe.duree_totale, reference.volume
+                        ),
+                        n_qualite=enveloppe.n_qualite,
+                        d_plus=enveloppe.d_plus,
+                        ecc=enveloppe.ecc,
+                    )
         if correction is not None:
             enveloppe = Budgets(
                 duree_totale=enveloppe.duree_totale * correction,
@@ -138,10 +157,10 @@ def _remplir_semaine(
                 ecc=enveloppe.ecc,
             )
 
-    _, semaine, resultats, fallbacks = meilleur
+    _, semaine, resultats, fallbacks, deviations = meilleur
 
     _emettre_evenements(
-        semaine, resultats, budgets, contexte, etat, semaine_macro,
+        semaine, resultats, deviations, budgets, contexte, etat, semaine_macro,
         policy_version, catalogue, journal, timestamp,
     )
     return semaine, fallbacks
@@ -166,53 +185,42 @@ def _plafond_sortie_longue(semaine: SemainePlan, params: Params) -> float | None
     return part_max * autres / (1.0 - part_max)
 
 
-def _facteur_intensite(
-    semaine: SemainePlan,
-    prefixe: tuple[SemainePlan, ...],
-    facteur_courant: float | None,
-    params: Params,
-) -> float | None:
-    """Facteur a appliquer aux slots intenses, ou None si §4 est respecte.
+def _plafond_qualite(
+    semaine: SemainePlan, prefixe: tuple[SemainePlan, ...]
+) -> tuple[int, bool] | None:
+    """Plafond sur le NOMBRE de slots de qualite, ou None si §4 est respecte.
 
-    Deux regles de §4 tirent sur la meme corde, en sens inverse :
+    "Jamais volume ET intensite en hausse la meme semaine" (§4), dans sa
+    formulation discrete (H-05). Quand les deux montent, on ne touche pas au
+    volume — c'est la decision de L1 — on ramene le nombre de seances de qualite
+    a celui de la derniere semaine de charge.
 
-    - "jamais volume ET intensite en hausse la meme semaine" : quand les deux
-      montent, on ne touche pas au volume — c'est la decision de L1 — mais on
-      ramene les slots intenses au niveau de la semaine precedente ;
-    - "decharge : -30 a -40 % de volume, intensite partiellement maintenue" :
-      une decharge qui coupe aussi l'intensite doit au contraire les agrandir.
+    Retourne `(plafond, geler_volume)`. Le plafond est un entier >= 1 : une
+    semaine ne doit jamais tomber a zero qualite, sans quoi elle devient une
+    reference degeneree qui interdit a la suivante de remonter.
 
-    Le facteur est borne par `taille_intense`, qui plafonne toujours a la
-    capacite du jour et a la part du budget : agrandir ne peut pas deborder.
+    `geler_volume` est vrai quand le plancher de 1 rend le plafond insuffisant —
+    typiquement au retour d'une semaine sans qualite. §4 interdit de monter les
+    deux : puisqu'on ne peut plus baisser la qualite, c'est le volume qui gele.
     """
-    if not prefixe:
-        return None
-
-    if semaine.est_decharge:
-        precedente = prefixe[-1]
-        if precedente.temps_intensite <= 0:
-            return None
-        minimum = params.f("validateur.decharge_intensite_min_ratio")
-        garde = semaine.temps_intensite / precedente.temps_intensite
-        if garde >= minimum - 1e-9:
-            return None
-        if semaine.temps_intensite <= 0:
-            # Aucun slot intense n'a ete ouvert : on relance le dosage avec une
-            # marge franche plutot qu'une division par zero.
-            return (facteur_courant or 1.0) * 2.0
-        return (minimum / garde) * (facteur_courant or 1.0)
-
     reference = next((w for w in reversed(prefixe) if not w.est_decharge), None)
-    if reference is None:
+    if reference is None or semaine.est_decharge:
         return None
     if semaine.volume <= reference.volume + 1e-9:
         return None
-    if semaine.temps_intensite <= reference.temps_intensite + 1e-9:
+    if semaine.n_seances_z2_z3 <= reference.n_seances_z2_z3:
         return None
-    if semaine.temps_intensite <= 0:
-        return None
-    ratio = reference.temps_intensite / semaine.temps_intensite
-    return ratio * (facteur_courant or 1.0)
+
+    # Toutes les seances Z2/Z3 ne viennent pas d'un slot de qualite : une sortie
+    # longue progressive en porte. Le plafond ne peut agir que sur les slots de
+    # qualite, il doit donc deduire le reste.
+    hors_qualite = sum(
+        1
+        for s in semaine.seances
+        if s.contient_z2_z3 and s.slot_type is not SlotType.QUALITE
+    )
+    cible = reference.n_seances_z2_z3 - hors_qualite
+    return max(1, cible), cible < 1
 
 
 def _correction_decharge(
@@ -253,19 +261,20 @@ def _un_passage(
     policy_version: str,
     params: Params,
     plafond_sortie_longue: float | None = None,
-    facteur_intensite: float | None = None,
+    plafond_qualite: int | None = None,
 ):
     """Un cycle dosage -> remplissage -> reparation."""
     slots = _ordre_slots(
         placer_slots(
             semaine_macro, contexte, budgets, params, catalogue,
-            plafond_sortie_longue, facteur_intensite,
+            plafond_sortie_longue, plafond_qualite,
         ),
         ORDRE_REMPLISSAGE,
     )
     resultats: dict[str, ResultatL2] = {}
     seances: dict[str, SeancePrevue] = {}
     fallbacks: list[str] = []
+    deviations: dict[str, str] = {}
     budget_restant = budgets
 
     for slot in slots:
@@ -282,7 +291,8 @@ def _un_passage(
         )
         resultats[slot.slot_id] = resultat
         seances[slot.slot_id] = _eviter_doublon(
-            resultat, slot, seances, etat, budget_restant, contexte, params
+            resultat, slot, seances, etat, budget_restant, contexte, params,
+            deviations,
         )
         if resultat.fallback:
             fallbacks.append(f"{slot.slot_id} : {resultat.raison_fallback}")
@@ -296,18 +306,20 @@ def _un_passage(
 
     seances = _reparer_semaine(
         slots, resultats, seances, semaine_macro, budgets, contexte, etat,
-        catalogue, plan_prefixe, date_course, policy_version, params,
+        catalogue, plan_prefixe, date_course, policy_version, params, deviations,
     )
     return (
         _semaine(semaine_macro, budgets, list(seances.values())),
         resultats,
         fallbacks,
+        deviations,
     )
 
 
 def _emettre_evenements(
     semaine: SemainePlan,
     resultats: dict[str, ResultatL2],
+    deviations: dict[str, str],
     budgets: Budgets,
     contexte: Contexte,
     etat: Etat,
@@ -317,46 +329,64 @@ def _emettre_evenements(
     journal: JournalDecisions,
     timestamp: datetime,
 ) -> None:
-    """Les DecisionEvent decrivent la decision REELLEMENT prise, apres dosage et
-    reparation — jamais une decision intermediaire (§5)."""
+    """Emet la trace de la semaine (§5).
+
+    Un evenement `selection` par slot, portant le choix REEL de l'argmax et son
+    classement — jamais amende. Puis, quand le plan a finalement retenu autre
+    chose, un second evenement `reparation` qui designe le premier par
+    `remplace`. Les deux coexistent : sans le premier on ignore ce que le score
+    voulait, sans le second le log ne decrit pas le plan.
+    """
+    prefixe = f"{contexte.athlete_id}-"
     par_slot = {
-        s.seance_prevue_id.rsplit("-", 1)[0] if False else s.seance_prevue_id: s
-        for s in semaine.seances
+        s.seance_prevue_id.removeprefix(prefixe): s for s in semaine.seances
     }
     budget_restant = budgets
-    for seance in semaine.seances:
-        slot_id = seance.seance_prevue_id[len(contexte.athlete_id) + 1 :]
-        resultat = resultats.get(slot_id)
-        if resultat is None:
+
+    for slot_id in sorted(resultats):
+        resultat = resultats[slot_id]
+        finale = par_slot.get(slot_id)
+        if finale is None:
             continue
-        budget_restant = budget_restant.consommer(
-            duree=seance.duree,
-            qualite=seance.est_qualite,
-            d_plus=seance.d_plus,
-            ecc=seance.cout_ecc_points,
-        )
-        journal.emettre(
+
+        origine = journal.emettre(
             evenement_l2(
                 athlete_id=contexte.athlete_id,
                 timestamp=timestamp,
-                resultat=ResultatL2(
-                    seance=seance,
-                    candidats=resultat.candidats,
-                    rejets=resultat.rejets,
-                    fallback=resultat.fallback,
-                    raison_fallback=resultat.raison_fallback,
-                    parametres=dict(seance.parametres),
-                ),
+                resultat=resultat,
                 etat=etat,
                 budgets=budget_restant,
                 phase=semaine_macro.phase,
-                slot_type=seance.slot_type,
+                slot_type=finale.slot_type,
                 semaine_bloc=semaine_macro.semaine_bloc,
                 policy_version=policy_version,
                 catalogue_version=catalogue.version,
             )
         )
-    del par_slot
+
+        budget_restant = budget_restant.consommer(
+            duree=finale.duree,
+            qualite=finale.est_qualite,
+            d_plus=finale.d_plus,
+            ecc=finale.cout_ecc_points,
+        )
+
+        if finale.archetype_id != resultat.seance.archetype_id:
+            journal.emettre(
+                evenement_reparation(
+                    athlete_id=contexte.athlete_id,
+                    timestamp=timestamp,
+                    origine=origine,
+                    seance=finale,
+                    raison=deviations.get(
+                        slot_id, "reconciliation slot/plan (raison non tracee)"
+                    ),
+                    etat=etat,
+                    budgets=budget_restant,
+                    policy_version=policy_version,
+                    catalogue_version=catalogue.version,
+                )
+            )
 
 
 def _eviter_doublon(
@@ -367,6 +397,7 @@ def _eviter_doublon(
     budget: Budgets,
     contexte: Contexte,
     params: Params,
+    deviations: dict[str, str],
 ) -> SeancePrevue:
     """Evite de servir deux fois le meme travail INTENSE dans la meme semaine.
 
@@ -395,6 +426,10 @@ def _eviter_doublon(
     for candidat in resultat.classement:
         if candidat.id in places:
             continue
+        deviations[slot.slot_id] = (
+            f"doublon intra-semaine : {resultat.seance.archetype_id} deja place "
+            f"sur un autre slot contraint -> {candidat.id}"
+        )
         return materialiser(
             candidat.archetype, slot, etat, budget,
             resultat.seance.seance_prevue_id, params,
@@ -435,6 +470,7 @@ def _reparer_semaine(
     date_course: date,
     policy_version: str,
     params: Params,
+    deviations: dict[str, str] | None = None,
 ) -> dict[str, SeancePrevue]:
     """Echange les choix tant que cela reduit le nombre de violations de §4.
 
@@ -445,9 +481,10 @@ def _reparer_semaine(
     silencieusement retouche.
     """
     connus = frozenset(etat.a_deja_fait)
+    deviations = deviations if deviations is not None else {}
 
-    def compter(candidates: dict[str, SeancePrevue]) -> int:
-        return len(
+    def compter(candidates: dict[str, SeancePrevue]) -> tuple[int, set[str]]:
+        violations = (
             valider(
                 _plan_partiel(
                     contexte, semaine_macro, plan_prefixe,
@@ -460,13 +497,17 @@ def _reparer_semaine(
                 params=params,
             )
         )
+        return len(violations), {v.regle for v in violations}
 
-    courant = compter(seances)
+    courant, regles_courantes = compter(seances)
     passes_max = params.i("generation.passes_de_reparation")
     for _ in range(passes_max):
         if courant == 0:
             break
         ameliore = False
+        # Ordre d'exploration deterministe : `slots` est deja trie (ordre de
+        # remplissage, puis date, puis slot_id) et `classement` est trie par
+        # score puis tie-break. INV-10 en depend.
         for slot in slots:
             resultat = resultats[slot.slot_id]
             if resultat.fallback:
@@ -493,9 +534,17 @@ def _reparer_semaine(
                 ):
                     continue  # ne pas reintroduire un doublon deja evite
                 essai_seances = {**seances, slot.slot_id: essai}
-                n = compter(essai_seances)
+                n, regles = compter(essai_seances)
                 if n < courant:
-                    seances, courant, ameliore = essai_seances, n, True
+                    levees = sorted(regles_courantes - regles)
+                    deviations[slot.slot_id] = (
+                        "reconciliation slot/plan : "
+                        + (", ".join(levees) if levees else "reduction du nombre de violations")
+                        + f" (argmax {seances[slot.slot_id].archetype_id}"
+                        f" -> {essai.archetype_id})"
+                    )
+                    seances, courant, regles_courantes = essai_seances, n, regles
+                    ameliore = True
                     break
         if not ameliore:
             break
@@ -546,6 +595,13 @@ def _projeter(
     C'est une PROJECTION, pas une observation : elle ne sert qu'a faire avancer
     l'etat pendant la generation. Elle ne touche jamais le vrai journal
     d'executions, qui reste la seule source de verite (§1.2).
+
+    AVERTISSEMENT — la projection pose `rpe = rpe_attendu` sur chaque seance.
+    Donc `srpe_ratio` y vaut invariablement 1, donc `flag_srpe` ne se leve
+    jamais, donc L3 est NEUTRE sur un plan projete. C'est coherent (on ne peut
+    pas simuler la fatigue d'un athlete qui n'a rien couru) mais il ne faut
+    surtout pas en conclure que le plan a ete "valide par L3" : brancher la
+    readiness sur la projection ne produirait que du bruit sans signal.
     """
     courant = projection
     for s in semaine.seances:
@@ -670,6 +726,41 @@ def generer_plan(
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class VueAthlete:
+    """Ce qu'on montre a l'athlete (H-02).
+
+    Au-dela du bloc en cours, le plan est une fiction a adherence 100 % : L1 va
+    le contredire a chaque fin de bloc. Affiche en detail sur 28 semaines, il
+    serait vecu comme de l'instabilite plutot que comme du coaching. On expose
+    donc le detail du bloc courant, et la forme macro au-dela.
+
+    La projection continue de tourner en interne — L0 et L1 en ont besoin pour
+    dimensionner — elle n'est simplement pas montree.
+    """
+
+    bloc_courant: tuple[SemainePlan, ...]
+    #: (numero, phase, volume cible en minutes, semaine de decharge)
+    horizon: tuple[tuple[int, str, float, bool], ...]
+
+
+def vue_athlete(plan: Plan, semaine_courante: int, params: Params) -> VueAthlete:
+    """Detail du bloc en cours, macro au-dela."""
+    taille = params.i("gabarit_l0.semaines_par_bloc")
+    debut_bloc = (semaine_courante // taille) * taille
+    fin_bloc = debut_bloc + taille
+    return VueAthlete(
+        bloc_courant=tuple(
+            w for w in plan.semaines if debut_bloc <= w.numero < fin_bloc
+        ),
+        horizon=tuple(
+            (w.numero, w.phase.value, w.budgets.duree_totale, w.est_decharge)
+            for w in plan.semaines
+            if w.numero >= fin_bloc
+        ),
+    )
+
+
 @dataclass
 class ResultatJour:
     resultat: ResultatL3
@@ -685,15 +776,23 @@ def piloter_jour(
     canal: CanalReadiness = CANAL_VIDE,
     historique: HistoriqueL3 | None = None,
     journal: JournalDecisions | None = None,
-    timestamp: datetime = EPOCH,
+    timestamp: datetime | None = None,
+    mode: Mode = Mode.PRODUCTION,
     params: Params | None = None,
 ) -> ResultatJour | None:
     """Decision L3 du jour. Retourne None si le plan ne prevoit rien ce jour.
 
     L'etat est reconstruit depuis le journal d'executions : L3 lit `etat` et
     `readiness`, jamais `execution` directement (§1.2).
+
+    `timestamp` non fourni : heure reelle en PRODUCTION, EPOCH en GENERATION.
+    Les tests passent un horodatage explicite pour rester reproductibles.
     """
     params = params or params_defaut()
+    if timestamp is None:
+        timestamp = (
+            horodatage_production() if mode is Mode.PRODUCTION else EPOCH
+        )
     journal = journal or JournalDecisions()
     semaine = plan.semaine_de(jour)
     if semaine is None:
@@ -732,6 +831,7 @@ def piloter_jour(
             semaine_bloc=semaine.semaine_bloc,
             policy_version=params.policy_version,
             catalogue_version=catalogue.version,
+            mode=mode,
         )
     )
     return ResultatJour(resultat=resultat, evenement=evenement)

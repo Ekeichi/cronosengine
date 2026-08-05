@@ -15,7 +15,7 @@ d'architecture.
 from .catalogue import Archetype, Catalogue, charger_catalogue
 from .contexte import Contexte, Objectif, ProfilObjectif
 from .decision_event import DecisionEvent, JournalDecisions, Outcome
-from .engine import generer_plan, piloter_jour
+from .engine import generer_plan, piloter_jour, vue_athlete
 from .etat import Etat
 from .execution import Execution, JournalExecutions
 from .l0 import construire_macro
@@ -67,4 +67,5 @@ __all__ = [
     "scorer",
     "selectionner",
     "valider",
+    "vue_athlete",
 ]

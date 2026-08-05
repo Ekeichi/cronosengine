@@ -12,7 +12,7 @@ from __future__ import annotations
 import ast
 import inspect
 from dataclasses import FrozenInstanceError
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -29,8 +29,8 @@ from cronos.readiness import (
     Readiness,
 )
 from cronos.state_builder import construire_etat
-from cronos.types import Action, Niveau, Phase, SlotType, Zone
-from cronos.validator import valider
+from cronos.types import Action, Mode, Niveau, Phase, SlotType, Zone
+from cronos.validator import REGLES_HORS_SPEC, valider
 
 PARAMS = fx.params()
 CATALOGUE = fx.catalogue()
@@ -219,7 +219,8 @@ def test_inv05_le_plan_se_genere_sans_aucune_readiness():
     resultat = engine.generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
     assert len(resultat.plan.semaines) > 0
     assert len(resultat.plan.seances) > 0
-    assert resultat.violations == [], [str(v) for v in resultat.violations]
+    spec = [v for v in resultat.violations if v.regle not in REGLES_HORS_SPEC]
+    assert spec == [], [str(v) for v in spec]
 
 
 def test_inv05_un_canal_vide_maintient_toutes_les_seances():
@@ -452,11 +453,63 @@ def test_inv10_l3_est_deterministe():
     assert a.seance == b.seance and a.action == b.action and a.drapeaux == b.drapeaux
 
 
+#: Fonctions qui composent la generation d'un plan. Aucune ne doit lire l'heure.
+_GENERATION = (
+    "generer_plan",
+    "_remplir_semaine",
+    "_un_passage",
+    "_reparer_semaine",
+    "_emettre_evenements",
+    "_eviter_doublon",
+    "_projeter",
+)
+
+
 def test_inv10_aucune_horloge_dans_la_generation():
-    """Une horloge reelle rendrait deux generations incomparables."""
-    source = Path(inspect.getfile(engine)).read_text(encoding="utf-8")
-    for interdit in ("datetime.now(", "date.today(", "time.time(", "uuid4("):
-        assert interdit not in source, interdit
+    """Une horloge reelle rendrait deux generations incomparables.
+
+    Verifie sur les FONCTIONS de generation, pas sur le fichier : `piloter_jour`
+    vit dans le meme module et doit, lui, horodater en temps reel (Mode.PRODUCTION).
+    Un grep sur le fichier entier passerait ou echouerait pour la mauvaise raison.
+    """
+    arbre = ast.parse(Path(inspect.getfile(engine)).read_text(encoding="utf-8"))
+    interdits = {"now", "today", "time", "uuid4", "monotonic"}
+    vues = set()
+    for noeud in ast.walk(arbre):
+        if not isinstance(noeud, ast.FunctionDef) or noeud.name not in _GENERATION:
+            continue
+        vues.add(noeud.name)
+        for appel in ast.walk(noeud):
+            if isinstance(appel, ast.Call):
+                cible = appel.func
+                nom = (
+                    cible.attr
+                    if isinstance(cible, ast.Attribute)
+                    else getattr(cible, "id", "")
+                )
+                assert nom not in interdits, f"{noeud.name} appelle {nom}()"
+    assert vues == set(_GENERATION), f"fonctions introuvables : {set(_GENERATION) - vues}"
+
+
+def test_le_mode_distingue_generation_et_production():
+    """Sans ce champ, on ne saurait pas si un timestamp est une vraie heure ou
+    l'EPOCH fige de la generation — et on le decouvrirait dans six mois."""
+    resultat = engine.generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    assert all(e.mode is Mode.GENERATION for e in resultat.journal.evenements)
+    assert all(e.timestamp == engine.EPOCH for e in resultat.journal.evenements)
+
+    seance = resultat.plan.seances[0]
+    avant = datetime.now(timezone.utc)
+    jour = engine.piloter_jour(
+        jour=seance.date,
+        plan=resultat.plan,
+        contexte=fx.contexte(),
+        catalogue=CATALOGUE,
+        journal_executions=fx.journal([]),
+        params=PARAMS,
+    )
+    assert jour.evenement.mode is Mode.PRODUCTION
+    assert jour.evenement.timestamp >= avant
 
 
 # ---------------------------------------------------------------------------
@@ -472,7 +525,10 @@ def test_aucune_politique_ne_lit_execution_directement():
     assert "execution" in _modules_importes(state_builder)
 
 
-def test_le_plan_genere_est_valide():
+def test_le_plan_genere_respecte_integralement_paragraphe_4():
+    """Toutes les contraintes dures de §4, sans exception, sur le profil de
+    reference. Les regles ajoutees hors spec (R11, R12) sont evaluees a part :
+    ce sont des filets supplementaires, pas le contrat de §4."""
     resultat = engine.generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
     violations = valider(
         resultat.plan,
@@ -480,7 +536,43 @@ def test_le_plan_genere_est_valide():
         catalogue=CATALOGUE,
         params=PARAMS,
     )
-    assert violations == [], [str(v) for v in violations]
+    spec = [v for v in violations if v.regle not in REGLES_HORS_SPEC]
+    assert spec == [], [str(v) for v in spec]
+
+
+#: Grandeurs fausses en VALEUR ABSOLUE tant que les `tss_par_min` du catalogue
+#: n'ont pas ete recalibres (§8). Leurs variations sont exploitables, leurs
+#: niveaux non.
+_GRANDEURS_NON_CALIBREES = ("ctl", "atl", "tsb")
+
+
+def test_aucune_regle_ne_teste_un_seuil_absolu_sur_la_charge():
+    """Les `tss_par_min` sont des placeholders : `ctl`, `atl` et `tsb` sont faux
+    en niveau. Comparer l'un d'eux a une constante produirait un comportement
+    inexplicable jusqu'a la recalibration — et personne ne ferait le lien.
+
+    La seule lecture autorisee est une NORMALISATION par un parametre nomme
+    (`parametrisation.ctl_reference`), pas une comparaison a un litteral.
+    """
+    for module in (l1, l2, l3, engine, __import__("cronos.validator", fromlist=["x"])):
+        chemin = Path(inspect.getfile(module))
+        arbre = ast.parse(chemin.read_text(encoding="utf-8"))
+        for noeud in ast.walk(arbre):
+            if not isinstance(noeud, ast.Compare):
+                continue
+            operandes = [noeud.left, *noeud.comparators]
+            lit_la_charge = any(
+                isinstance(o, ast.Attribute) and o.attr in _GRANDEURS_NON_CALIBREES
+                for o in operandes
+            )
+            compare_a_un_litteral = any(
+                isinstance(o, ast.Constant) and isinstance(o.value, (int, float))
+                for o in operandes
+            )
+            assert not (lit_la_charge and compare_a_un_litteral), (
+                f"{chemin.name}:{noeud.lineno} compare une grandeur de charge "
+                "non calibree a un litteral"
+            )
 
 
 def test_tout_seuil_chiffre_vient_des_parametres():

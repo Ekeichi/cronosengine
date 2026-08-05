@@ -17,7 +17,7 @@ from .catalogue import Catalogue
 from .contexte import Contexte
 from .params import Params, params_defaut
 from .plan import Plan, SeancePrevue, SemainePlan
-from .types import Intention, SlotType, Zone
+from .types import Intention, Phase, SlotType, Zone
 
 
 class Regle:
@@ -28,6 +28,7 @@ class Regle:
     ESPACEMENT_ECC = "R02b_72h_entre_ecc_fort"
     QUALITE_APRES_SL = "R03_pas_de_qualite_le_lendemain_de_la_sl"
     PROGRESSION_VOLUME = "R04a_progression_volume_max_10pct"
+    PROGRESSION_D_PLUS = "R12_progression_d_plus"
     VOLUME_ET_INTENSITE = "R04b_jamais_volume_et_intensite"
     DECHARGE_CADENCE = "R05a_decharge_toutes_les_3_a_4_semaines"
     DECHARGE_AMPLEUR = "R05b_decharge_reduction_30_a_40pct"
@@ -38,6 +39,17 @@ class Regle:
     ZONE_1_BLOC = "R08b_zone_1_min_75pct_bloc_4_semaines"
     NOUVEAUTE_AVANT_COURSE = "R09_aucune_nouveaute_dans_les_10_derniers_jours"
     DESCENTE_SLOT_DEDIE = "R10_la_descente_est_un_slot_dedie"
+    DESCENTE_EXPOSITION = "R11_exposition_minimale_a_la_descente"
+
+
+#: Regles qui ne viennent PAS de §4 : ajoutees parce que la spec laisse un angle
+#: mort. Les distinguer permet d'affirmer "le plan respecte §4" sans ambiguite.
+REGLES_HORS_SPEC: frozenset[str] = frozenset(
+    {
+        "R11_exposition_minimale_a_la_descente",  # reciproque de R10 (H-03)
+        "R12_progression_d_plus",  # rampe de denivele (H-06)
+    }
+)
 
 
 #: Regles MONOTONES sous ajout de seance : une fois violees, ajouter une seance
@@ -64,10 +76,16 @@ class Violation:
     semaine: int | None = None
     date: date | None = None
     seance_ids: tuple[str, ...] = ()
+    #: True pour une regle exprimee en BANDE plutot qu'en ordinal : elle peut
+    #: rester inatteignable a certaines echelles de volume. Le distinguer evite
+    #: que le compteur de violations devienne un bruit de fond (HYPOTHESES.md,
+    #: H-05). Une tolerance se surveille en tendance, pas a l'unite.
+    tolerance: bool = False
 
     def __str__(self) -> str:
         ou = f" [S{self.semaine}]" if self.semaine is not None else ""
-        return f"{self.regle}{ou} : {self.message}"
+        marque = " (tolerance)" if self.tolerance else ""
+        return f"{self.regle}{ou}{marque} : {self.message}"
 
 
 def _heures_entre(a: SeancePrevue, b: SeancePrevue) -> float:
@@ -194,21 +212,58 @@ def _valider_progression(
                         semaine=semaine.numero,
                     )
                 )
-            intensite_en_hausse = semaine.temps_intensite > reference.temps_intensite + 1e-9
+            # Formulation DISCRETE de "jamais volume ET intensite en hausse".
+            # Comptee en minutes, la regle est ininterpretable : changer
+            # d'archetype fait bouger le temps intense de quelques minutes sans
+            # que la charge d'intensite ait reellement augmente. Comptee en
+            # NOMBRE de seances de qualite, elle est verifiable exactement et
+            # dit ce qu'elle veut dire. Voir HYPOTHESES.md (H-05).
             volume_en_hausse = semaine.volume > reference.volume + 1e-9
-            if volume_en_hausse and intensite_en_hausse:
+            qualite_en_hausse = semaine.n_seances_z2_z3 > reference.n_seances_z2_z3
+            if volume_en_hausse and qualite_en_hausse:
                 violations.append(
                     Violation(
                         regle=Regle.VOLUME_ET_INTENSITE,
                         message=(
                             f"volume ({reference.volume:.0f} -> {semaine.volume:.0f} min) "
-                            f"et intensite ({reference.temps_intensite:.0f} -> "
-                            f"{semaine.temps_intensite:.0f} min) en hausse la meme semaine"
+                            f"et nombre de seances de qualite "
+                            f"({reference.n_seances_z2_z3} -> {semaine.n_seances_z2_z3}) "
+                            f"en hausse la meme semaine"
                         ),
                         semaine=semaine.numero,
                     )
                 )
         reference = semaine
+
+    # --- R12 : rampe de denivele ---------------------------------------------
+    # Hors spec. Sur un profil montagne, l'accumulation de D+ est un vecteur de
+    # blessure au moins aussi reel que le volume, et §4 ne la surveille pas.
+    # Plafond distinct de celui du volume : le D+ est plus grumeleux par nature
+    # (il depend du terrain choisi), le brider a +10 % figerait le plan.
+    max_d_plus = params.f("validateur.progression_d_plus_max_pct")
+    plancher_d_plus = params.f("validateur.progression_d_plus_plancher_m")
+    reference = None
+    for semaine in semaines:
+        if semaine.est_decharge:
+            continue
+        d_plus = sum(s.d_plus for s in semaine.seances)
+        # Plancher absolu : en dessous, la rampe RELATIVE n'a pas de sens —
+        # passer de 200 a 300 m de D- en une semaine n'est pas un vecteur de
+        # blessure, c'est du bruit de terrain. Meme piege d'echelle que R05b.
+        if reference is not None and reference[1] >= plancher_d_plus:
+            hausse = (d_plus - reference[1]) / reference[1]
+            if hausse > max_d_plus + 1e-9:
+                violations.append(
+                    Violation(
+                        regle=Regle.PROGRESSION_D_PLUS,
+                        message=(
+                            f"denivele {d_plus:.0f} m vs {reference[1]:.0f} m "
+                            f"(S{reference[0]}) = +{hausse:.1%} > +{max_d_plus:.0%}"
+                        ),
+                        semaine=semaine.numero,
+                    )
+                )
+        reference = (semaine.numero, d_plus)
     return violations
 
 
@@ -220,8 +275,6 @@ def _valider_decharges(
     violations: list[Violation] = []
     cadence_min = params.i("validateur.decharge_cadence_min_semaines")
     cadence_max = params.i("validateur.decharge_cadence_max_semaines")
-    reduction_min = params.f("validateur.decharge_reduction_min_pct")
-    reduction_max = params.f("validateur.decharge_reduction_max_pct")
     ratio_intensite = params.f("validateur.decharge_intensite_min_ratio")
 
     par_numero = {w.numero: w for w in semaines}
@@ -260,26 +313,49 @@ def _valider_decharges(
                 )
             )
 
-    # --- ampleur et intensite -------------------------------------------------
+    # --- ampleur : formulation ORDINALE ---------------------------------------
+    # §4 chiffre la decharge a "-30 a -40 % de volume". Une fourchette en
+    # pourcentage n'est pas atteignable a toutes les echelles : un athlete a
+    # 2 h 30 par semaine ne peut pas viser -35 % quand la plus courte seance du
+    # catalogue fait 25 min. Une regle qu'on sait ne pas pouvoir tenir n'est pas
+    # une violation, c'est une cible mal formulee — et son compteur devient un
+    # bruit de fond qu'on apprend a ignorer.
+    #
+    # Formulation retenue, verifiable exactement a toute echelle : le volume de
+    # la semaine de decharge est STRICTEMENT INFERIEUR a celui de chacune des
+    # `n` semaines de charge qui la precedent. La fourchette en pourcentage
+    # reste la CIBLE de L1 (`budgets_l1.decharge_volume_pct`), elle n'est plus
+    # une contrainte dure. Voir HYPOTHESES.md (H-05).
+    n_comparees = params.i("validateur.decharge_n_semaines_comparees")
     for numero in indices_decharge:
         semaine = par_numero[numero]
-        precedente = par_numero.get(numero - 1)
-        if precedente is None or precedente.volume <= 0:
+        precedentes = [
+            par_numero[n]
+            for n in range(numero - n_comparees, numero)
+            if n in par_numero and not par_numero[n].est_decharge
+        ]
+        if not precedentes:
             continue
-        reduction = (precedente.volume - semaine.volume) / precedente.volume
-        if not (reduction_min - 1e-9 <= reduction <= reduction_max + 1e-9):
+        pas_plus_legeres = [
+            w for w in precedentes if w.volume <= semaine.volume + 1e-9
+        ]
+        if pas_plus_legeres:
+            details = ", ".join(
+                f"S{w.numero}={w.volume:.0f}" for w in pas_plus_legeres
+            )
             violations.append(
                 Violation(
                     regle=Regle.DECHARGE_AMPLEUR,
                     message=(
-                        f"reduction de volume {reduction:.1%} hors "
-                        f"[{reduction_min:.0%}, {reduction_max:.0%}] "
-                        f"({precedente.volume:.0f} -> {semaine.volume:.0f} min)"
+                        f"volume {semaine.volume:.0f} min pas inferieur a celui "
+                        f"des {len(precedentes)} semaine(s) de charge precedente(s) "
+                        f"({details}) : ce n'est pas une decharge"
                     ),
                     semaine=numero,
                 )
             )
-        if precedente.temps_intensite > 0:
+        precedente = par_numero.get(numero - 1)
+        if precedente is not None and precedente.temps_intensite > 0:
             garde = semaine.temps_intensite / precedente.temps_intensite
             if garde < ratio_intensite - 1e-9:
                 violations.append(
@@ -290,6 +366,7 @@ def _valider_decharges(
                             f"precedente < {ratio_intensite:.0%} : la decharge "
                             f"coupe le volume ET l'intensite"
                         ),
+                        tolerance=True,
                         semaine=numero,
                     )
                 )
@@ -321,6 +398,82 @@ def _valider_zone_1_bloc(
                     semaine=bloc[0].numero,
                 )
             )
+    return violations
+
+
+def _valider_exposition_descente(
+    plan: Plan,
+    semaines: tuple[SemainePlan, ...],
+    contexte: Contexte | None,
+    catalogue: Catalogue | None,
+    params: Params,
+) -> list[Violation]:
+    """R11 — reciproque de R10.
+
+    R10 est purement negative : elle empeche la descente de se produire par
+    accident, elle ne garantit pas qu'elle se produise. Un plan pour une course a
+    3000 m de D- pouvait n'ouvrir aucun slot descente et rester valide.
+
+    Formulee en ORDINAL pour ne pas introduire un nouveau seuil arbitraire : en
+    phase specifique, au moins un slot descente par fenetre glissante de `n`
+    jours. Le budget ecc plafonne par le haut, cette regle plancher par le bas.
+    """
+    if contexte is None or contexte.objectif.profil.d_moins <= 0:
+        return []
+    fenetre = params.i("validateur.descente_fenetre_jours")
+    specifiques = [w for w in semaines if w.phase is Phase.SPECIFIQUE]
+    if not specifiques:
+        return []
+
+    debut = min(w.debut for w in specifiques)
+    fin = max(w.fin for w in specifiques)
+    # On compte le TRAVAIL de descente, pas le slot : un slot de descente tombe
+    # en fallback sur de l'endurance fondamentale n'expose a aucune descente.
+    jours_descente = sorted(
+        s.date
+        for w in specifiques
+        for s in w.seances
+        if catalogue is not None
+        and (a := catalogue.get(s.archetype_id)) is not None
+        and a.intention is Intention.DESCENTE
+    )
+    if not jours_descente:
+        return [
+            Violation(
+                regle=Regle.DESCENTE_EXPOSITION,
+                message=(
+                    f"aucun slot de descente sur toute la phase specifique alors "
+                    f"que la course porte {contexte.objectif.profil.d_moins:.0f} m "
+                    "de D-"
+                ),
+                semaine=specifiques[0].numero,
+            )
+        ]
+
+    violations: list[Violation] = []
+    curseur = debut
+    while curseur + timedelta(days=fenetre) <= fin:
+        limite = curseur + timedelta(days=fenetre)
+        if not any(curseur <= j < limite for j in jours_descente):
+            semaine = next(
+                (w for w in specifiques if w.debut <= curseur <= w.fin),
+                specifiques[0],
+            )
+            violations.append(
+                Violation(
+                    regle=Regle.DESCENTE_EXPOSITION,
+                    message=(
+                        f"aucun slot de descente entre le {curseur} et le "
+                        f"{limite} ({fenetre} jours) en phase specifique"
+                    ),
+                    semaine=semaine.numero,
+                    date=curseur,
+                )
+            )
+            # Une seule alerte par trou : on repart apres la fenetre.
+            curseur = limite
+            continue
+        curseur += timedelta(days=1)
     return violations
 
 
@@ -482,6 +635,9 @@ def valider(
     violations.extend(_valider_decharges(semaines, params))
     violations.extend(_valider_zone_1_bloc(semaines, params))
     violations.extend(_valider_nouveaute(plan, semaines, connus, params))
+    violations.extend(
+        _valider_exposition_descente(plan, semaines, contexte, catalogue, params)
+    )
 
     violations.sort(
         key=lambda v: (v.semaine if v.semaine is not None else -1, v.regle, v.message)

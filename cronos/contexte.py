@@ -71,6 +71,23 @@ class CourseMarquante:
 
 
 @dataclass(frozen=True)
+class Blessure:
+    """Blessure en cours, DATEE.
+
+    Sans `depuis`, un filtre dur sur une famille entiere n'a aucun mecanisme
+    d'expiration : l'athlete y reste enferme indefiniment. La blessure ne
+    s'efface jamais toute seule — ce serait dangereux — mais au-dela du delai de
+    revue, le moteur reclame une confirmation humaine par escalade.
+    """
+
+    zone: str
+    depuis: date
+
+    def a_revoir(self, aujourd_hui: date, delai_jours: int) -> bool:
+        return (aujourd_hui - self.depuis).days >= delai_jours
+
+
+@dataclass(frozen=True)
 class ZoneRecidivante:
     zone: str
     derniere_date: date
@@ -117,7 +134,7 @@ class Contexte:
     suivi_cycle: bool = False  # opt-in explicite
 
     # --- fragilites ---
-    blessures_en_cours: frozenset[str] = frozenset()
+    blessures_en_cours: tuple[Blessure, ...] = ()
     zones_recidivantes: tuple[ZoneRecidivante, ...] = ()
     contre_indications: frozenset[Famille] = frozenset()
     sensibilite_descente: int = 3

@@ -8,6 +8,7 @@ from datetime import timedelta
 import pytest
 
 import fixtures as fx
+from cronos.contexte import Blessure
 from cronos.etat import Acquis
 from cronos.l2 import (
     Raison,
@@ -152,7 +153,9 @@ def test_filtre_contre_indication_est_dur():
 
 
 def test_filtre_blessure_en_cours_est_dur():
-    contexte = fx.contexte(blessures_en_cours=frozenset({"quadriceps"}))
+    contexte = fx.contexte(
+        blessures_en_cours=(Blessure(zone="quadriceps", depuis=fx.LUNDI),)
+    )
     _, rejets = _filtrer(
         contexte=contexte,
         slot=fx.slot(type_=SlotType.DESCENTE, duree=90.0),

@@ -191,7 +191,7 @@ def placer_slots(
     params: Params | None = None,
     catalogue: Catalogue | None = None,
     plafond_sortie_longue: float | None = None,
-    facteur_intensite: float | None = None,
+    plafond_qualite: int | None = None,
 ) -> tuple[Slot, ...]:
     """Ouvre les slots de la semaine, du plus contraint au plus souple (§3.2).
 
@@ -226,12 +226,18 @@ def placer_slots(
     ecart_qualite = params.i("placement_slots.jours_min_entre_qualite")
     ecart_ecc = params.i("placement_slots.jours_min_entre_ecc")
 
-    def taille_intense(jour: date, reste: float) -> float | None:
-        """Duree d'un slot intense, ou None si le budget ne peut pas l'accueillir.
+    def taille_intense(
+        jour: date, reste: float, est_qualite: bool = True
+    ) -> float | None:
+        """Duree d'un slot contraint, ou None si le budget ne peut pas l'accueillir.
 
-        Un slot intense trop court ne peut recevoir aucun archetype de qualite :
-        il tomberait en fallback sur de l'endurance fondamentale et la semaine
+        Un slot trop court ne peut recevoir aucun archetype de qualite : il
+        tomberait en fallback sur de l'endurance fondamentale et la semaine
         perdrait son intensite.
+
+        `est_qualite=False` pour le slot de descente : la descente d'habituation
+        est a 100 % de zone 1 — c'est de la charge EXCENTRIQUE, pas de
+        l'intensite, et §3.1 leur donne deux budgets distincts.
         """
         if reste < plancher_intense:
             return None
@@ -251,13 +257,6 @@ def placer_slots(
             reste,
             plafond_budget,
         )
-        if facteur_intensite is not None:
-            # §4 : "jamais volume ET intensite en hausse la meme semaine".
-            # Quand le volume progresse, les slots intenses sont ramenes a leur
-            # taille de la semaine precedente. Si la cible passe sous le plancher,
-            # le slot n'est pas ouvert du tout : le brider au plancher laisserait
-            # remonter l'intensite malgre la consigne.
-            taille = min(taille * facteur_intensite, dispo(jour), reste)
         return taille if taille >= plancher_intense else None
 
     # --- 1. sortie longue : le slot le plus contraint ------------------------
@@ -298,7 +297,15 @@ def placer_slots(
         on les enumere et on garde la meilleure : d'abord le nombre de slots,
         ensuite la capacite.
         """
+        # §4 : "jamais volume ET intensite en hausse la meme semaine", formulee
+        # en NOMBRE de seances (H-05). Le plafond est donc un entier, jamais une
+        # reduction de taille : rogner les durees finissait par fermer le dernier
+        # slot, la semaine tombait a zero qualite, et cette semaine degeneree
+        # devenait la reference de la suivante — un verrou dont le plan ne
+        # ressortait plus. Le plancher a 1 empeche ce verrou.
         n_max = max(0, budgets.n_qualite)
+        if plafond_qualite is not None:
+            n_max = min(n_max, max(1, plafond_qualite))
         candidats = [
             j
             for j in disponibles
@@ -345,10 +352,21 @@ def placer_slots(
     slot_descente: Slot | None = None
     qualites, reste = placer_qualite(libres, [jour_sl], reste_apres_sl)
 
+    # Le budget requis est celui du MOINS CHER des archetypes de descente du
+    # catalogue, pas "eleve" en dur : exiger 4 points fermait le slot dans toutes
+    # les semaines de decharge, alors qu'une descente d'habituation en coute 2.
+    # Un trou de descente tous les quatre blocs faisait echouer R11.
+    cout_descente_min = _cout_descente_minimal(catalogue, params)
+    # Jamais de descente en decharge : c'est le stimulus le plus traumatisant, et
+    # sur un budget excentrique reduit il ne laisse plus de quoi financer la
+    # seance de qualite — la semaine tombe a zero intensite, ce que §4 interdit.
+    # R11 en tient compte : sa fenetre couvre un bloc entier.
     ouvre_descente = (
         Terrain.DESCENTE_LONGUE in contexte.terrain_accessible
-        and budgets.ecc >= params.d("budgets.cout_ecc")["eleve"]
+        and cout_descente_min is not None
+        and budgets.ecc >= cout_descente_min
         and semaine.phase is not Phase.AFFUTAGE
+        and not semaine.est_decharge
     )
     if ouvre_descente:
         meilleur = None
@@ -413,6 +431,21 @@ def placer_slots(
             )
 
     return _normaliser_sortie_longue(slots, catalogue, params)
+
+
+def _cout_descente_minimal(
+    catalogue: Catalogue | None, params: Params
+) -> int | None:
+    """Cout excentrique du moins cher des archetypes de slot descente."""
+    if catalogue is None:
+        return params.d("budgets.cout_ecc")["eleve"]
+    table = params.d("budgets.cout_ecc")
+    couts = [
+        a.cout_ecc_points(table)
+        for a in catalogue
+        if SlotType.DESCENTE in a.slots_compatibles
+    ]
+    return min(couts) if couts else None
 
 
 def _capacite_realisable(slot: Slot, catalogue: Catalogue | None) -> float:

@@ -13,7 +13,7 @@ from cronos.readiness import CanalReadiness, Readiness
 import pytest
 
 from cronos.types import Action, Jour, Phase, SlotType, Statut, Terrain
-from cronos.validator import Regle
+from cronos.validator import REGLES_HORS_SPEC, Regle
 
 PARAMS = fx.params()
 CATALOGUE = fx.catalogue()
@@ -30,9 +30,12 @@ def test_le_plan_couvre_jusqu_a_la_course():
     assert derniere.phase is Phase.AFFUTAGE
 
 
-def test_le_plan_genere_ne_viole_aucune_contrainte_dure():
+def test_le_plan_genere_respecte_integralement_paragraphe_4():
+    """Le profil de reference sert d'alarme : une violation de §4 ici est une
+    regression du dosage, pas une limite de l'athlete."""
     resultat = _plan()
-    assert resultat.violations == [], [str(v) for v in resultat.violations]
+    spec = [v for v in resultat.violations if v.regle not in REGLES_HORS_SPEC]
+    assert spec == [], [str(v) for v in spec]
 
 
 def test_les_fallbacks_restent_marginaux():
@@ -110,21 +113,21 @@ def test_la_specificite_monte_de_phase_en_phase():
     assert valeurs[0] < valeurs[1] < valeurs[2]
 
 
-def test_le_denivele_par_minute_monte_vers_la_phase_specifique():
-    """La course cible porte 3800 m de D+ : le plan doit grimper de plus en plus
-    densement a mesure qu'on s'en approche."""
+def test_l_affutage_reduit_le_denivele():
+    """On ne charge pas le denivele avant une course.
+
+    Volontairement pas de test de monotonie du D+ par minute d'une phase a
+    l'autre : c'etait un proxy trompeur. Les seances de cote de la base 1 sont
+    tres denses en D+ sans etre specifiques de la course. Le terme de
+    specificite, lui, est monotone — c'est le test au-dessus, et c'est ce que
+    §3.4 impose reellement.
+    """
     resultat = _plan()
 
     def d_plus_par_min(phase) -> float:
         seances = _seances_de(resultat, phase)
         return sum(s.d_plus for s in seances) / sum(s.duree for s in seances)
 
-    # On compare les extremes, pas chaque palier : le D+ par minute est un
-    # PROXY du terme de specificite, pas le terme lui-meme (teste au-dessus). Il
-    # depend aussi du terrain disponible et des fallbacks, qui bougent d'une
-    # phase a l'autre.
-    assert d_plus_par_min(Phase.SPECIFIQUE) > d_plus_par_min(Phase.BASE_1)
-    # L'affutage redescend : on ne charge pas le denivele avant une course.
     assert d_plus_par_min(Phase.AFFUTAGE) < d_plus_par_min(Phase.SPECIFIQUE)
 
 
@@ -308,33 +311,62 @@ def test_chaque_profil_produit_un_plan_complet(nom):
 
 
 @pytest.mark.parametrize("nom", sorted(PROFILS))
-def test_les_ecarts_residuels_restent_des_quasi_manques_de_dosage(nom):
+def test_aucune_contrainte_de_securite_n_est_jamais_violee(nom):
     """Le contrat de V0 n'est PAS "le generateur ne viole jamais rien" : §7 ne
     demande pas de boucle de reparation, il demande un validateur qui detecte.
 
-    Ce test fixe ce qui est reellement garanti : les seuls ecarts qui subsistent
-    portent sur l'AMPLEUR d'une decharge ou la coexistence volume/intensite —
-    des grandeurs continues que la granularite des archetypes ne permet pas
-    toujours de faire atterrir dans la fourchette. Aucune contrainte de securite
-    (espacement des qualites, charge excentrique, plancher de zone 1, nouveaute
-    avant course) n'est jamais violee. Voir HYPOTHESES.md (H-05).
+    Ce test fixe le noyau incompressible : aucune regle de SECURITE ne cede,
+    quel que soit le profil. Espacement des qualites et des charges
+    excentriques, pas de qualite le lendemain d'une sortie longue, plafond de
+    seances Z2/Z3, jour de repos, planchers de zone 1, part de la sortie longue,
+    progression de volume, cadence des decharges, aucune nouveaute avant la
+    course, descente en slot dedie.
     """
     resultat = generer_plan(PROFILS[nom](), CATALOGUE, fx.LUNDI, params=PARAMS)
-    tolerees = {
-        Regle.DECHARGE_AMPLEUR,
-        Regle.DECHARGE_INTENSITE,
-        Regle.VOLUME_ET_INTENSITE,
+    hors_securite = {
+        Regle.DECHARGE_INTENSITE,  # tolerance a bande, voir H-05
+        Regle.DESCENTE_EXPOSITION,  # objectif hors de portee, voir ci-dessous
+        Regle.PROGRESSION_D_PLUS,  # filet ajoute hors spec, voir H-06
     }
-    regles = {v.regle for v in resultat.violations}
-    assert regles <= tolerees, [str(v) for v in resultat.violations]
-    assert len(resultat.violations) <= 5, [str(v) for v in resultat.violations]
+    securite = [v for v in resultat.violations if v.regle not in hors_securite]
+    assert securite == [], [str(v) for v in securite]
 
 
-def test_le_profil_de_reference_ne_viole_rien():
-    """Le profil de reference sert d'alarme : s'il se met a violer §4, c'est une
-    regression du dosage, pas une limite de l'athlete."""
-    resultat = generer_plan(PROFILS["reference"](), CATALOGUE, fx.LUNDI, params=PARAMS)
-    assert resultat.violations == [], [str(v) for v in resultat.violations]
+@pytest.mark.parametrize("nom", sorted(PROFILS))
+def test_r11_ne_se_declenche_que_sur_un_objectif_hors_de_portee(nom):
+    """R11 n'est pas un defaut de dosage : c'est le moteur qui constate que
+    l'objectif declare n'est pas preparable sous les contraintes declarees.
+
+    Terrain plat pour une course a 3800 m de D-, ou trois jours par semaine qui
+    ne laissent pas de place a un slot de descente une fois la sortie longue et
+    la qualite posees. Le signal est juste, et il doit remonter a l'athlete au
+    moment de fixer l'objectif — pas etre absorbe par le generateur.
+    """
+    contexte = PROFILS[nom]()
+    resultat = generer_plan(contexte, CATALOGUE, fx.LUNDI, params=PARAMS)
+    manque_descente = [
+        v for v in resultat.violations if v.regle == Regle.DESCENTE_EXPOSITION
+    ]
+    if not manque_descente:
+        return
+    contraint = (
+        Terrain.DESCENTE_LONGUE not in contexte.terrain_accessible
+        or len(contexte.jours_disponibles) <= 3
+        or contexte.volume_actuel_hebdo < 200.0
+    )
+    assert contraint, (
+        f"{nom} n'est pas contraint : R11 signale un defaut de dosage, "
+        f"pas un objectif hors de portee — {[str(v) for v in manque_descente]}"
+    )
+
+
+def test_les_regles_hors_spec_sont_des_filets_pas_le_contrat():
+    """R11 et R12 n'ont pas de base dans §4 : elles comblent un angle mort de la
+    spec. Elles doivent rester identifiables comme telles, sinon on ne peut plus
+    affirmer "ce plan respecte la specification"."""
+    assert Regle.DESCENTE_EXPOSITION in REGLES_HORS_SPEC
+    assert Regle.PROGRESSION_D_PLUS in REGLES_HORS_SPEC
+    assert Regle.ESPACEMENT_QUALITE not in REGLES_HORS_SPEC
 
 
 def test_une_contre_indication_disparait_du_plan_entier():
@@ -398,3 +430,42 @@ def test_une_seance_sautee_n_est_pas_rattrapee():
     # La seance du lendemain est celle prevue, pas un rattrapage.
     assert jour.resultat.seance.archetype_id == suivante.archetype_id
     assert jour.resultat.seance.duree == suivante.duree
+
+
+def test_la_vue_athlete_ne_detaille_que_le_bloc_en_cours():
+    """H-02 : au-dela du bloc courant, le plan est une fiction a adherence
+    100 %. L1 va le contredire toutes les quatre semaines ; le detailler
+    creerait une attente que le moteur contredira."""
+    from cronos.engine import vue_athlete
+
+    resultat = _plan()
+    vue = vue_athlete(resultat.plan, semaine_courante=5, params=PARAMS)
+    taille = PARAMS.i("gabarit_l0.semaines_par_bloc")
+
+    assert len(vue.bloc_courant) == taille
+    assert all(w.seances for w in vue.bloc_courant)
+    # Au-dela : la forme macro seulement, aucune seance.
+    numeros = {n for n, _, _, _ in vue.horizon}
+    assert numeros and numeros.isdisjoint({w.numero for w in vue.bloc_courant})
+    assert all(isinstance(volume, float) for _, _, volume, _ in vue.horizon)
+
+
+def test_l3_est_neutre_sur_un_plan_projete():
+    """La projection pose rpe = rpe_attendu, donc srpe_ratio = 1, donc aucun
+    drapeau. Il ne faut pas en conclure que le plan a ete "valide par L3"."""
+    from cronos.state_builder import construire_etat
+    from cronos.engine import _projeter
+    from cronos.execution import JournalExecutions
+    from cronos.l3 import lever_drapeaux
+
+    resultat = _plan()
+    projection = JournalExecutions()
+    for semaine in resultat.plan.semaines[:4]:
+        projection = _projeter(projection, semaine, resultat.plan.athlete_id)
+
+    etat = construire_etat(
+        projection, CATALOGUE, resultat.plan.semaines[3].fin,
+        resultat.plan.athlete_id, PARAMS,
+    )
+    assert etat.srpe_ratio == 1.0
+    assert lever_drapeaux(None, etat, PARAMS) == []

@@ -181,16 +181,22 @@ après.
 ```bash
 uv venv && uv pip install -e ".[dev]"
 .venv/bin/python demo.py        # génère un plan, le valide, pilote une journée
-.venv/bin/python -m pytest -q   # 222 tests
+.venv/bin/python -m pytest -q   # 239 tests
 ```
 
 ```python
-from cronos import charger_catalogue, generer_plan, valider
+from cronos import charger_catalogue, generer_plan, valider, vue_athlete
 
 resultat = generer_plan(contexte, charger_catalogue(), date(2026, 3, 2))
 resultat.violations   # []  — contraintes dures de §4
 resultat.fallbacks    # trous de catalogue, motif par motif
-resultat.journal      # un DecisionEvent par séance
+resultat.journal      # selection + reparation, par séance
+
+# Au-delà du bloc en cours, le plan est une fiction à adhérence 100 % que L1
+# contredira. On n'en expose que la forme macro.
+vue = vue_athlete(resultat.plan, semaine_courante=0, params=params_defaut())
+vue.bloc_courant      # détail des séances
+vue.horizon           # phases, volume cible, décharges
 ```
 
 ## Où lire quoi
@@ -232,5 +238,14 @@ violation vivrait dans une branche non parcourue.
   (`ProfilObjectif` / `ProfilSpecifique`), sinon le score de spécificité
   comparerait deux échelles.
 - Le générateur n'est **pas** garanti sans violation : §7 demande un validateur,
-  pas une boucle de réparation. Ce qui est garanti, et ce qui ne l'est pas, est
-  écrit dans `HYPOTHESES.md` (H-05) et figé dans `tests/test_engine.py`.
+  pas une boucle de réparation. Ce qui est garanti — toutes les contraintes de
+  sécurité de §4, sur tous les profils — et ce qui ne l'est pas est écrit dans
+  `HYPOTHESES.md` (H-05) et figé dans `tests/test_engine.py`.
+- Deux règles (`R11` exposition à la descente, `R12` rampe de D+) **ne viennent
+  pas de §4** : elles comblent un angle mort. Elles sont listées dans
+  `validator.REGLES_HORS_SPEC` pour qu'on puisse toujours affirmer sans ambiguïté
+  « ce plan respecte la spécification ».
+- Une réparation n'écrase jamais la trace : le `DecisionEvent` de sélection garde
+  l'argmax et son classement, un second événement `action: reparation` porte le
+  choix réel et `remplace`. Compter les réparations par règle dit quelle
+  contrainte est systématiquement en conflit avec le score.

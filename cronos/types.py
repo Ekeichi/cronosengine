@@ -151,12 +151,33 @@ class Action(IntEnum):
 
 
 class ActionEvent(str, Enum):
-    """Champ `action` du DecisionEvent (§5)."""
+    """Champ `action` du DecisionEvent (§5).
+
+    `REPARATION` n'est pas dans §5. Elle y est ajoutee parce que la passe de
+    reconciliation slot/plan (HYPOTHESES.md, H-01) peut ecarter l'argmax : sans
+    un evenement propre, le log dirait que le score a choisi X alors que le plan
+    contient Y, et la piste d'audit serait fausse exactement la ou elle est la
+    plus interessante.
+    """
 
     SELECTION = "selection"
+    REPARATION = "reparation"
     MAINTENIR = "maintenir"
     DEGRADER = "degrader"
     REMPLACER = "remplacer"
+
+
+class Mode(str, Enum):
+    """Regime d'emission d'un DecisionEvent.
+
+    En GENERATION l'horodatage est fige : deux generations sur le meme etat
+    doivent etre comparables bit a bit (INV-10). En PRODUCTION il porte l'heure
+    reelle, sans quoi les decisions quotidiennes ne sont pas analysables dans le
+    temps. Sans ce champ, on ne saurait pas lequel des deux on lit.
+    """
+
+    GENERATION = "generation"
+    PRODUCTION = "production"
 
 
 class Ressenti(str, Enum):

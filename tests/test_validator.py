@@ -112,17 +112,37 @@ def test_r04a_ignore_la_decharge_et_le_retour_au_nominal():
     )
 
 
-def test_r04b_jamais_volume_et_intensite():
+def test_r04b_jamais_volume_et_plus_de_seances_de_qualite():
+    """Formulation DISCRETE (H-05) : c'est le NOMBRE de seances de qualite qui ne
+    peut pas augmenter une semaine ou le volume augmente."""
     s0 = fx.semaine_nominale(numero=0)
-    # S1 : meme structure, mais plus de volume ET plus de temps intense.
     s1 = fx.semaine_nominale(numero=1, debut=fx.LUNDI + timedelta(weeks=1))
     seances1 = list(s1.seances)
-    seances1[0] = replace(
-        seances1[0], duree=66.0, temps_par_zone={Zone.Z1: 30.0, Zone.Z3: 36.0}
+    # Une seance facile devient une troisieme seance de qualite, et le volume
+    # monte de 6 min : les deux augmentent.
+    seances1[1] = replace(
+        seances1[1], duree=56.0, temps_par_zone={Zone.Z1: 36.0, Zone.Z2: 20.0}
     )
     plan = _plan([s0, s1.avec_seances(tuple(seances1))])
     trouvees = regles(valider(plan, contexte=fx.contexte()))
     assert Regle.VOLUME_ET_INTENSITE in trouvees
+
+
+def test_r04b_ignore_une_variation_de_minutes_a_nombre_de_seances_constant():
+    """Changer d'archetype fait bouger le temps intense de quelques minutes sans
+    que la charge d'intensite ait reellement augmente. Comptee en minutes, la
+    regle se declenchait sur ce bruit."""
+    s0 = fx.semaine_nominale(numero=0)
+    s1 = fx.semaine_nominale(numero=1, debut=fx.LUNDI + timedelta(weeks=1))
+    seances1 = list(s1.seances)
+    # Meme nombre de seances de qualite, un peu plus de temps intense et de volume.
+    seances1[0] = replace(
+        seances1[0], duree=64.0, temps_par_zone={Zone.Z1: 36.0, Zone.Z3: 28.0}
+    )
+    plan = _plan([s0, s1.avec_seances(tuple(seances1))])
+    assert Regle.VOLUME_ET_INTENSITE not in regles(
+        valider(plan, contexte=fx.contexte())
+    )
 
 
 def test_r05a_cadence_des_decharges():
@@ -135,14 +155,48 @@ def test_r05a_cadence_des_decharges():
     assert Regle.DECHARGE_CADENCE in regles(valider(plan, contexte=fx.contexte()))
 
 
-def test_r05b_ampleur_de_la_decharge():
+def test_r05b_une_decharge_doit_etre_plus_legere_que_les_semaines_de_charge():
+    """Formulation ORDINALE (H-05) : strictement inferieure aux `n` semaines de
+    charge precedentes, a toute echelle de volume."""
     s0 = fx.semaine_nominale(numero=0)
-    # -10 % seulement : hors de la fourchette [-40 %, -30 %].
+    # Meme volume que la semaine de charge : ce n'est pas une decharge.
     s1 = fx.semaine_nominale(
-        numero=1, debut=fx.LUNDI + timedelta(weeks=1), est_decharge=True, facteur=0.9
+        numero=1, debut=fx.LUNDI + timedelta(weeks=1), est_decharge=True, facteur=1.0
     )
     plan = _plan([s0, s1])
     assert Regle.DECHARGE_AMPLEUR in regles(valider(plan, contexte=fx.contexte()))
+
+
+def test_r05b_accepte_une_decharge_profonde_a_petite_echelle():
+    """L'ancienne fourchette [-40 %, -30 %] etait inatteignable pour un athlete a
+    faible volume : la granularite du catalogue ne descend pas si finement.
+    L'ordinal l'accepte tant que la semaine est bien la plus legere."""
+    s0 = fx.semaine_nominale(numero=0)
+    s1 = fx.semaine_nominale(
+        numero=1, debut=fx.LUNDI + timedelta(weeks=1), est_decharge=True, facteur=0.45
+    )
+    assert Regle.DECHARGE_AMPLEUR not in regles(
+        valider(_plan([s0, s1]), contexte=fx.contexte())
+    )
+
+
+def test_une_tolerance_est_signalee_comme_telle():
+    """Une regle a bande se surveille en tendance, pas a l'unite : elle doit etre
+    distinguable dans la liste de violations."""
+    s0 = fx.semaine_nominale(numero=0)
+    s1 = fx.semaine_nominale(
+        numero=1, debut=fx.LUNDI + timedelta(weeks=1), est_decharge=True, facteur=0.65
+    )
+    seances = tuple(
+        replace(s, temps_par_zone={Zone.Z1: s.duree}) for s in s1.seances
+    )
+    violations = valider(
+        _plan([s0, s1.avec_seances(seances)]), contexte=fx.contexte()
+    )
+    intensite = [v for v in violations if v.regle == Regle.DECHARGE_INTENSITE]
+    assert intensite and all(v.tolerance for v in intensite)
+    assert "(tolerance)" in str(intensite[0])
+    assert not any(v.tolerance for v in violations if v.regle != Regle.DECHARGE_INTENSITE)
 
 
 def test_r05c_la_decharge_ne_coupe_pas_l_intensite():

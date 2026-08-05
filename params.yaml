@@ -45,6 +45,10 @@ escalade:
   adherence_seuil: 0.60               # "adherence < 60 %"
   adherence_fenetre_semaines: 2       # "...sur 2 semaines"
   douleur_seuil: 4                    # "douleur >= 4 sur zone recidivante"
+  # [INVENTE] Une blessure declaree bloque une famille par filtre dur, sans
+  # expiration possible. Au-dela de ce delai, le moteur reclame une confirmation
+  # humaine — il ne leve jamais le filtre seul.
+  blessure_delai_revue_jours: 21
 
 # --- §1.3 State builder -------------------------------------------------------
 etat:
@@ -82,7 +86,8 @@ budgets:
 # `contre_indications` designe deja des familles ; `blessures_en_cours` designe
 # des zones anatomiques. La spec ne donne pas la traduction zone -> familles.
 # [INVENTE] : table explicite plutot qu'une regle improvisee. A revoir avec un
-# clinicien avant mise en service.
+# clinicien avant mise en service. Volontairement CONSERVATRICE en attendant :
+# mieux vaut interdire une famille de trop que d'en autoriser une de trop.
 zones_a_familles_interdites:
   quadriceps: [descente]
   genou: [descente]
@@ -181,8 +186,20 @@ validateur:
   cout_ecc_fort_seuil: 4              # "forte charge excentrique" = cout_ecc >= k
   qualite_interdite_lendemain_sl: true
   progression_volume_max_pct: 0.10    # <= +10 % / semaine
+  # [INVENTE] Rampe de denivele, hors spec (HYPOTHESES.md, H-06). Plus permissive
+  # que celle du volume : le D+ depend du terrain choisi, donc il est plus
+  # grumeleux. Le brider a +10 % figerait le plan sans gain de securite.
+  progression_d_plus_max_pct: 0.20
+  #: En dessous de ce D+ hebdomadaire, la rampe relative n'est pas evaluee :
+  #: elle mesurerait du bruit de terrain, pas un risque.
+  progression_d_plus_plancher_m: 1200
   decharge_cadence_min_semaines: 3
   decharge_cadence_max_semaines: 4
+  # R05b est formulee en ORDINAL (HYPOTHESES.md, H-05) : le volume de la semaine
+  # de decharge doit etre strictement inferieur a celui des `n` semaines de
+  # charge precedentes. Verifiable exactement a toute echelle de volume.
+  decharge_n_semaines_comparees: 3
+  # La fourchette en pourcentage reste la CIBLE de L1, plus une contrainte dure.
   decharge_reduction_min_pct: 0.30
   decharge_reduction_max_pct: 0.40
   # "intensite partiellement maintenue" : la spec ne chiffre pas "partiellement".
@@ -196,6 +213,12 @@ validateur:
   # §4 "La descente est un slot dedie, jamais un effet de bord du parcours."
   # Regle sans seuil : voir HYPOTHESES.md (H-03). Elle porte sur l'intention de
   # l'archetype, pas sur un plafond de D- brut.
+  # R11 est sa reciproque : en phase specifique, au moins un slot descente par
+  # fenetre glissante, des lors que la course porte du D-.
+  # 14 jours et non 10 : une semaine de decharge ne porte jamais de descente
+  # (stimulus trop traumatisant a budget reduit), donc la fenetre doit pouvoir
+  # l'enjamber. Elle garantit au moins une descente par bloc.
+  descente_fenetre_jours: 14
 
 # --- §2 L0 : gabarit macro fige (hors perimetre V0, ecrit a la main) ---------
 # Construit a rebours de la date de course. Si le temps manque, on rogne la base,
