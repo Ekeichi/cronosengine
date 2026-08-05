@@ -1,0 +1,133 @@
+# CRONOS — inputs V0
+#
+# Regle de classement : "si j'efface la donnee et que je rejoue les seances,
+# est-ce que je la retrouve ?"  oui -> etat  |  non -> observation
+#
+# 4 groupes, 4 roles :
+#   contexte   : ce que l'athlete declare       -> definit les plans possibles
+#   seance     : ce qui s'est passe (brut)      -> seule source de verite
+#   etat       : derive des seances             -> decide QUOI programmer
+#   readiness  : mesure du matin                -> decide SI on execute aujourd'hui
+
+version: 0.1.0
+
+# --- CONTEXTE (declaratif, le moteur n'ecrit jamais dedans) -------------------
+contexte:
+
+  # --- disponibilite ---------------------------------------------------------
+  jours_disponibles:    { type: liste[jour],        requis: oui }
+  duree_max_par_jour:   { type: map[jour, minutes], requis: oui }
+  jour_sortie_longue:   { type: jour,               requis: non, defaut: samedi }
+  seances_max_semaine:  { type: int,                requis: non, defaut: len(jours_disponibles) }
+
+  # --- environnement ---------------------------------------------------------
+  terrain_accessible:   { type: set[plat, montee, descente_longue, technique, piste, tapis],
+                          requis: non, defaut: [plat] }
+  acces_salle:          { type: bool,   requis: non, defaut: false }
+  altitude_residence:   { type: metres, requis: non, defaut: 0 }
+
+  # --- profil sportif (demarrage a froid) ------------------------------------
+  anciennete_course:      { type: annees,  requis: oui }
+  volume_actuel_hebdo:    { type: minutes, requis: oui, remplace_par: etat.volume_moyen_12sem }
+  plus_grosse_semaine_12m:{ type: minutes, requis: non, remplace_par: etat.max_volume_12sem }
+  plus_longue_sortie_12m: { type: minutes, requis: non, remplace_par: etat.max_duree_12sem }
+  d_plus_hebdo_actuel:    { type: metres,  requis: non, remplace_par: etat.d_plus_moyen_12sem }
+  force_reguliere:        { type: bool,    requis: non, defaut: false }
+  sports_complementaires: { type: liste[velo, ski_alpinisme, natation, autre], requis: non }
+
+  # --- experience (non derivable, meme avec 5 ans de donnees) ----------------
+  courses_marquantes:
+    type: liste[{date, distance_km, d_plus, temps, ressenti: bon|correct|abandon}]
+    requis: non
+    note: "sert de reference de faisabilite et calibre l'objectif"
+  experience_descente:  { type: 1..5, requis: non, defaut: 2 }
+  experience_nuit:      { type: bool, requis: non, defaut: false }
+  experience_chaleur:   { type: bool, requis: non, defaut: false }
+
+  # --- physique --------------------------------------------------------------
+  date_naissance:  { type: date, requis: non }   # module la cadence de recuperation
+  sexe:            { type: enum[F, M], requis: oui }
+  masse:           { type: kg,   requis: non }   # cout energetique en montee
+  suivi_cycle:     { type: bool, requis: non, defaut: false }   # opt-in explicite
+
+  # --- fragilites ------------------------------------------------------------
+  blessures_en_cours:   { type: liste[zone], requis: non }
+  zones_recidivantes:   { type: liste[{zone, derniere_date}], requis: non }
+  contre_indications:   { type: liste[famille_archetype], requis: non }
+  sensibilite_descente: { type: 1..5, requis: non, defaut: 3,
+                          remplace_par: derive_des_courbatures_post_seance }
+
+  objectif:
+    date:         { type: date,     requis: oui }
+    distance_km:  { type: float,    requis: oui }
+    d_plus:       { type: metres,   requis: oui }
+    technicite:   { type: 1..5,     requis: non, defaut: 3 }   # non derivable du gpx
+    gpx:          { type: fichier,  requis: non, version: oui }
+
+    # calcule une fois a l'ingestion du gpx, mis en cache. Aucune politique ne lit le gpx.
+    profil:
+      source:               { gpx | estime_depuis_distance_et_d_plus }
+      d_moins:              metres
+      plus_longue_montee:   { d_plus: metres }
+      plus_longue_descente: { d_moins: metres, pente_moyenne_pct: float }
+      pct_distance_pente_sup_20: float     # arbitre le travail de marche rapide
+      temps_estime:         minutes        # fourni par KAIROS ; fallback grossier sinon
+
+
+# --- SEANCE (append-only, immuable, jamais lu directement par le moteur) ------
+retour_seance:
+  seance_prevue_id:  { requis: oui }   # sinon aucun retour n'est attribuable
+  statut:            { type: enum[faite, faite_modifiee, sautee, non_prevue], requis: oui }
+  duree:             { type: minutes,  requis: oui }
+  d_plus:            { type: metres,   requis: non }
+  d_moins:           { type: metres,   requis: non }
+  temps_par_zone:    { type: map[zone, minutes], requis: non }
+  rpe:               { type: 0..10,    requis: non, defaut: rpe_attendu_de_l_archetype }
+  douleur:           { type: {zone, 0..5}, requis: non }
+
+
+# --- ETAT (derive des seances, recalculable a tout moment) --------------------
+etat:
+  ctl:                 ewma_42j(charge)
+  atl:                 ewma_7j(charge)
+  tsb:                 ctl - atl
+  volume_7j:           somme(duree, 7j)
+  temps_zone_7j:       somme(temps_par_zone, 7j)      # quantification en TEMPS
+  charge_ecc_7j:       somme(cout_ecc_archetype, 7j)  # budget descente
+  jours_depuis_ecc:    delta(derniere seance cout_ecc eleve)
+  a_deja_fait:         map[archetype_id, {n, derniere_date}]   # statut "faite" uniquement
+  srpe_ratio_7j:       mediane(rpe_reel / rpe_attendu, 7j)
+
+
+# --- READINESS (optionnelle, bruitee, lue par le niveau daily uniquement) -----
+readiness:
+  si_absente: maintenir        # jamais "degrader par prudence"
+
+  mesures:
+    hrv:          { metrique: ln_rmssd, compare_a: moyenne_7j vs baseline_60j }
+    sommeil:      { metrique: dette_3j }
+    fraicheur:    { type: 1..5, source: declaratif_matin }
+    courbatures:  { type: 1..5, source: declaratif_matin }
+
+  drapeaux:
+    - hrv_7j < baseline - 0.5*ecart_type
+    - dette_sommeil_3j > 90min
+    - fraicheur <= 2
+    - courbatures >= 4
+    - srpe_ratio > 1.3           # vient de l'etat, pas d'une mesure du matin
+
+  decision:
+    0-1 drapeau:  maintenir
+    2 drapeaux:   degrader
+    3+ drapeaux:  remplacer par facile ou repos
+    2 degradations d'affilee: declencher une decharge, pas une 3e degradation
+
+
+# --- REGLES (a coder comme des tests) ----------------------------------------
+regles:
+  - la readiness ne peut que degrader, jamais surclasser une seance
+  - la readiness ne choisit jamais un archetype et ne modifie jamais un parametre
+  - le plan doit se generer entierement sans aucune donnee de readiness
+  - le moteur n'ecrit jamais dans "contexte"
+  - une seance sautee ne se rattrape pas, un budget non consomme ne se reporte pas
+  - le sommeil et la HRV ne remontent jamais dans "etat"
