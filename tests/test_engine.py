@@ -10,6 +10,7 @@ from cronos.execution import JournalExecutions
 from cronos.l1 import DecisionBloc
 from cronos.l2 import terme_specificite
 from cronos.readiness import CanalReadiness, Readiness
+from cronos.state_builder import construire_etat
 import pytest
 
 from cronos.types import Action, Jour, Phase, SlotType, Statut, Terrain, Zone
@@ -547,3 +548,32 @@ def test_degrader_recalcule_le_temps_intense_depuis_les_nouvelles_repetitions():
     assert allegee.parametres["n_reps"] < prevue.parametres["n_reps"]
     assert abs(hors_z1 - attendu) < 1e-9
     assert hors_z1 < prevue.duree - prevue.temps_par_zone[Zone.Z1]
+
+
+def test_un_volume_de_reference_absent_leve_au_lieu_de_produire_un_plan_vide():
+    """Sans `volume_actuel_hebdo` ni historique, L1 emet des budgets nuls et le
+    plan sortait avec 28 semaines de seances a zero minute, sans rien signaler.
+    Un plan absurde doit etre impossible, pas silencieux (§0.1)."""
+    import pytest
+
+    nu = fx.contexte(volume_actuel_hebdo=0.0)
+    with pytest.raises(ValueError, match="volume de reference"):
+        generer_plan(nu, CATALOGUE, fx.LUNDI, params=PARAMS)
+
+
+def test_un_historique_reel_suffit_a_amorcer_le_plan():
+    """Le volume peut venir de l'etat plutot que du profil declare (§1.1)."""
+    from datetime import timedelta
+
+    executions = [
+        fx.execution(fx.LUNDI - timedelta(days=i), duree=60.0, exec_id=f"e{i}")
+        for i in range(1, 6)
+    ]
+    etat = construire_etat(
+        fx.journal(executions), CATALOGUE, fx.LUNDI, "ath-001", PARAMS
+    )
+    resultat = generer_plan(
+        fx.contexte(volume_actuel_hebdo=0.0), CATALOGUE, fx.LUNDI,
+        etat=etat, params=PARAMS,
+    )
+    assert sum(w.volume for w in resultat.plan.semaines) > 0

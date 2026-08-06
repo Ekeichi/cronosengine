@@ -652,12 +652,22 @@ def generer_plan(
         athlete_id=contexte.athlete_id, date_reference=date_debut
     )
 
+    volume_reference = max(contexte.volume_actuel_hebdo, etat.volume_7j)
+    if volume_reference <= 0:
+        # Sans volume de reference, L1 emet des budgets nuls et le plan sort
+        # avec 28 semaines de seances a zero minute — sans rien signaler. Un
+        # plan absurde doit etre impossible, pas silencieux (§0.1).
+        raise ValueError(
+            "aucun volume de reference : renseigner `contexte.volume_actuel_hebdo` "
+            "(demarrage a froid, §1.1) ou fournir un `journal_reel` non vide. "
+            "Sans lui, tous les budgets valent zero."
+        )
+
     macro = construire_macro(date_debut, contexte.objectif.date, params)
     taille_bloc = params.i("gabarit_l0.semaines_par_bloc")
 
     semaines: list[SemainePlan] = []
     fallbacks: list[str] = []
-    volume_reference = max(contexte.volume_actuel_hebdo, etat.volume_7j)
     projection = journal_reel or JournalExecutions()
     etat_courant = etat
 
