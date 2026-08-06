@@ -44,9 +44,15 @@ from cronos.l3 import HistoriqueL3
 from cronos.readiness import SerieObservee, construire_readiness
 from cronos.types import Jour, SourceProfil, Statut, Terrain
 
-DEBUT = date(2026, 3, 2)  # lundi
 COURSE = date(2026, 9, 12)
 GRAINE = 20260302
+N_SEMAINES_DEFAUT = 28
+
+
+def debut_pour(n_semaines: int) -> date:
+    """Lundi de la premiere semaine, pour une saison de `n_semaines`."""
+    lundi_course = COURSE - timedelta(days=COURSE.weekday())
+    return lundi_course - timedelta(weeks=n_semaines - 1)
 
 
 # ---------------------------------------------------------------------------
@@ -87,10 +93,15 @@ def contexte() -> Contexte:
 
 @dataclass
 class Perturbation:
-    """Un episode de la vie reelle, injecte a une date donnee."""
+    """Un episode de la vie reelle.
+
+    Positionne par une PART de la saison, pas par une date absolue : un episode
+    doit tomber au meme endroit du plan quelle que soit sa longueur, sinon on ne
+    compare plus rien.
+    """
 
     libelle: str
-    debut: date
+    part_saison: float
     jours: int
     #: multiplicateur sur la HRV (1.0 = normal), delta sur la FC de repos
     hrv: float = 1.0
@@ -103,6 +114,16 @@ class Perturbation:
     #: multiplicateur sur le RPE ressenti
     rpe: float = 1.0
 
+    _debut: date | None = None
+
+    def cale(self, debut: date, n_semaines: int) -> None:
+        self._debut = debut + timedelta(days=int(self.part_saison * n_semaines * 7))
+
+    @property
+    def debut(self) -> date:
+        assert self._debut is not None, "perturbation non calee"
+        return self._debut
+
     def actif(self, jour: date) -> bool:
         return self.debut <= jour < self.debut + timedelta(days=self.jours)
 
@@ -112,18 +133,18 @@ class Perturbation:
 PERTURBATIONS = [
     Perturbation(
         "semaine de surmenage au travail",
-        date(2026, 4, 20), 9,
+        0.25, 9,
         hrv=0.93, fc_bpm=5.0, dette_sommeil=140.0, fraicheur=2, p_saut=0.35, rpe=1.30,
     ),
     Perturbation(
         "episode infectieux",
-        date(2026, 6, 8), 6,
+        0.50, 6,
         hrv=0.88, fc_bpm=8.0, dette_sommeil=90.0, fraicheur=1, courbatures=4,
         p_saut=0.7, rpe=1.45,
     ),
     Perturbation(
         "canicule",
-        date(2026, 7, 27), 10,
+        0.79, 10,
         hrv=0.96, fc_bpm=3.0, fraicheur=2, courbatures=3, p_saut=0.15, rpe=1.20,
     ),
 ]
@@ -268,24 +289,27 @@ class Semaine:
     regenere: str | None = None
 
 
-def simuler(retourne_plan: bool = False):
+def simuler(n_semaines: int = N_SEMAINES_DEFAUT, retourne_plan: bool = False):
     params = params_defaut()
     catalogue = charger_catalogue()
     ctx = contexte()
     alea = random.Random(GRAINE)
     physio = Physiologie(GRAINE)
+    debut = debut_pour(n_semaines)
+    for perturbation in PERTURBATIONS:
+        perturbation.cale(debut, n_semaines)
 
     # 70 jours de physiologie avant le debut : les baselines HRV/FC ont besoin
     # d'historique, sinon L3 est aveugle pendant deux mois.
-    jour = DEBUT - timedelta(days=70)
-    while jour < DEBUT:
+    jour = debut - timedelta(days=70)
+    while jour < debut:
         physio.journee(jour, 0.0)
         jour += timedelta(days=1)
 
     journal = JournalExecutions()
     decisions = JournalDecisions()
     historique = HistoriqueL3()
-    resultat = generer_plan(ctx, catalogue, DEBUT, params=params)
+    resultat = generer_plan(ctx, catalogue, debut, params=params)
     plan = resultat.plan
     taille_bloc = params.i("gabarit_l0.semaines_par_bloc")
 
@@ -380,8 +404,14 @@ def simuler(retourne_plan: bool = False):
 
 
 def main() -> None:
-    rapport, plan, journal, decisions = simuler(retourne_plan=True)
-    print("SIMULATION — athlete synthetique, 28 semaines, graine", GRAINE)
+    import sys
+
+    n_semaines = int(sys.argv[1]) if len(sys.argv) > 1 else N_SEMAINES_DEFAUT
+    rapport, plan, journal, decisions = simuler(n_semaines, retourne_plan=True)
+    print(
+        f"SIMULATION — athlete synthetique, {n_semaines} semaines, "
+        f"graine {GRAINE}"
+    )
     print()
     for p in PERTURBATIONS:
         fin = p.debut + timedelta(days=p.jours - 1)
