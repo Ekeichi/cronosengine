@@ -112,11 +112,28 @@ def test_non_prevue_n_entre_pas_dans_l_adherence():
 
 
 def test_adherence_compte_les_sautees():
+    # 6 seances prevues, 3 sautees : au-dessus du minimum interpretable.
+    executions = [
+        fx.execution(
+            REF - timedelta(days=i),
+            statut=Statut.SAUTEE if i % 2 else Statut.FAITE,
+            exec_id=f"e{i}",
+        )
+        for i in range(1, 7)
+    ]
+    assert _etat(executions).adherence_14j == 0.5
+
+
+def test_l_adherence_n_est_pas_interpretable_sur_une_fenetre_quasi_vide():
+    """Meme principe que §1.4 : pas de declenchement sur un point isole. Deux
+    seances prevues en debut de plan, dont une sautee, ne font pas une adherence
+    de 50 % — elles ne font pas une adherence du tout, et escalader dessus
+    declenchait une revision des budgets des la premiere semaine."""
     executions = [
         fx.execution(REF - timedelta(days=4), exec_id="e1"),
         fx.execution(REF - timedelta(days=3), statut=Statut.SAUTEE, exec_id="e2"),
     ]
-    assert _etat(executions).adherence_14j == 0.5
+    assert _etat(executions).adherence_14j == 1.0
 
 
 def test_jours_depuis_ecc_pointe_la_derniere_seance_a_cout_eleve():

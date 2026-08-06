@@ -33,7 +33,7 @@ from .decision_event import (
 from .etat import Etat
 from .l0 import SemaineMacro, construire_macro
 from .l1 import DecisionBloc, emettre_budgets, placer_slots
-from .l2 import ResultatL2, materialiser, selectionner
+from .l2 import ResultatL2, materialiser, selectionner, volume_de_reference
 from .l3 import HistoriqueL3, ResultatL3, decider
 from .params import Params, params_defaut
 from .plan import Budgets, Plan, SeancePrevue, SemainePlan
@@ -57,6 +57,23 @@ class ResultatGeneration:
     fallbacks: list[str] = field(default_factory=list)
 
 
+def identifiant_seance(athlete_id: str, generation: str, slot_id: str) -> str:
+    """Cle de jointure entre une decision et son execution (§1.2, §5).
+
+    Elle porte la GENERATION en plus du slot : replanifier une semaine deja
+    planifiee produit une nouvelle seance, pas une revision de l'ancienne, et
+    les deux doivent rester distinguables dans le journal. Sans ce
+    discriminant, une execution se rattacherait a la mauvaise decision.
+
+    Deterministe — la generation est datee, pas horodatee (INV-10).
+    """
+    return f"{athlete_id}|{generation}|{slot_id}"
+
+
+def _slot_de(seance_prevue_id: str) -> str:
+    return seance_prevue_id.rsplit("|", 1)[-1]
+
+
 def _ordre_slots(slots: tuple, ordre) -> list:
     """§3.2 : par contrainte decroissante, jamais par ordre chronologique."""
     rang = {t: i for i, t in enumerate(ordre)}
@@ -74,6 +91,7 @@ def _remplir_semaine(
     plan_prefixe: tuple[SemainePlan, ...],
     date_course: date,
     policy_version: str,
+    generation: str,
     journal: JournalDecisions,
     timestamp: datetime,
     params: Params,
@@ -102,7 +120,8 @@ def _remplir_semaine(
     for _ in range(params.i("generation.passes_de_dosage")):
         semaine, resultats, fallbacks, deviations = _un_passage(
             semaine_macro, enveloppe, contexte, etat, catalogue, plan_prefixe,
-            date_course, policy_version, params, plafond_sl, plafond_qualite,
+            date_course, policy_version, generation, params, plafond_sl,
+            plafond_qualite,
         )
         n_violations = len(
             valider(
@@ -259,6 +278,7 @@ def _un_passage(
     plan_prefixe: tuple[SemainePlan, ...],
     date_course: date,
     policy_version: str,
+    generation: str,
     params: Params,
     plafond_sortie_longue: float | None = None,
     plafond_qualite: int | None = None,
@@ -286,7 +306,9 @@ def _un_passage(
             etat=etat,
             budget=budget_restant,
             numero_semaine=semaine_macro.numero,
-            seance_prevue_id=f"{contexte.athlete_id}-{slot.slot_id}",
+            seance_prevue_id=identifiant_seance(
+                contexte.athlete_id, generation, slot.slot_id
+            ),
             params=params,
         )
         resultats[slot.slot_id] = resultat
@@ -337,10 +359,7 @@ def _emettre_evenements(
     `remplace`. Les deux coexistent : sans le premier on ignore ce que le score
     voulait, sans le second le log ne decrit pas le plan.
     """
-    prefixe = f"{contexte.athlete_id}-"
-    par_slot = {
-        s.seance_prevue_id.removeprefix(prefixe): s for s in semaine.seances
-    }
+    par_slot = {_slot_de(s.seance_prevue_id): s for s in semaine.seances}
     budget_restant = budgets
 
     for slot_id in sorted(resultats):
@@ -518,7 +537,7 @@ def _reparer_semaine(
                     continue
                 essai = materialiser(
                     candidat.archetype, slot, etat, dispo,
-                    f"{contexte.athlete_id}-{slot.slot_id}", params,
+                    seances[slot.slot_id].seance_prevue_id, params,
                 )
                 apres = dispo.consommer(
                     duree=essai.duree, qualite=essai.est_qualite,
@@ -625,50 +644,28 @@ def _projeter(
     return courant
 
 
-def generer_plan(
+def _derouler(
+    macro: tuple[SemaineMacro, ...],
     contexte: Contexte,
     catalogue: Catalogue,
-    date_debut: date,
-    etat: Etat | None = None,
-    decisions_bloc: dict[int, DecisionBloc] | None = None,
-    journal: JournalDecisions | None = None,
-    journal_reel: JournalExecutions | None = None,
-    timestamp: datetime = EPOCH,
-    params: Params | None = None,
-) -> ResultatGeneration:
-    """Genere le plan complet, de `date_debut` a la course.
+    etat: Etat,
+    volume_reference: float,
+    decisions_bloc: dict[int, DecisionBloc],
+    generation: str,
+    prefixe: tuple[SemainePlan, ...],
+    journal: JournalDecisions,
+    projection: JournalExecutions,
+    timestamp: datetime,
+    params: Params,
+) -> tuple[list[SemainePlan], list[str]]:
+    """Deroule L1 puis L2 sur une sequence de semaines macro deja fixee.
 
-    Ne prend PAS de readiness : INV-05 par construction.
-
-    `decisions_bloc` porte les decisions L1 prises manuellement (§7), indexees par
-    numero de bloc. Un bloc absent vaut PROGRESSE.
-
-    `journal_reel` amorce la projection avec l'historique reel de l'athlete.
+    Partage par `generer_plan` et `replanifier` : la difference entre les deux
+    n'est PAS ce qu'elles font semaine par semaine, c'est d'ou vient le macro.
     """
-    params = params or params_defaut()
-    journal = journal or JournalDecisions()
-    decisions_bloc = decisions_bloc or {}
-    etat = etat or Etat(
-        athlete_id=contexte.athlete_id, date_reference=date_debut
-    )
-
-    volume_reference = max(contexte.volume_actuel_hebdo, etat.volume_7j)
-    if volume_reference <= 0:
-        # Sans volume de reference, L1 emet des budgets nuls et le plan sort
-        # avec 28 semaines de seances a zero minute — sans rien signaler. Un
-        # plan absurde doit etre impossible, pas silencieux (§0.1).
-        raise ValueError(
-            "aucun volume de reference : renseigner `contexte.volume_actuel_hebdo` "
-            "(demarrage a froid, §1.1) ou fournir un `journal_reel` non vide. "
-            "Sans lui, tous les budgets valent zero."
-        )
-
-    macro = construire_macro(date_debut, contexte.objectif.date, params)
     taille_bloc = params.i("gabarit_l0.semaines_par_bloc")
-
     semaines: list[SemainePlan] = []
     fallbacks: list[str] = []
-    projection = journal_reel or JournalExecutions()
     etat_courant = etat
 
     for semaine_macro in macro:
@@ -683,9 +680,10 @@ def generer_plan(
             contexte=contexte,
             etat=etat_courant,
             catalogue=catalogue,
-            plan_prefixe=tuple(semaines),
+            plan_prefixe=(*prefixe, *semaines),
             date_course=contexte.objectif.date,
             policy_version=params.policy_version,
+            generation=generation,
             journal=journal,
             timestamp=timestamp,
             params=params,
@@ -701,8 +699,8 @@ def generer_plan(
             volume_reference = semaine.volume
 
         # Projection de l'etat : L2 tourne chaque semaine sur l'etat du moment
-        # (§2). Generer 28 semaines d'un coup exige donc de faire avancer l'etat
-        # comme si le plan etait suivi. Voir HYPOTHESES.md (H-02).
+        # (§2). Derouler plusieurs semaines d'un coup exige donc de faire
+        # avancer l'etat comme si le plan etait suivi. Voir HYPOTHESES.md (H-02).
         projection = _projeter(projection, semaine, contexte.athlete_id)
         etat_courant = construire_etat(
             journal=projection,
@@ -712,6 +710,153 @@ def generer_plan(
             params=params,
         )
 
+    return semaines, fallbacks
+
+
+def _volume_de_depart(contexte: Contexte, etat: Etat, params: Params) -> float:
+    """Volume qui amorce les budgets de L1.
+
+    Reutilise la meme bascule que les prerequis du catalogue (§1.1) : le profil
+    declare vaut au demarrage a froid, l'etat le remplace apres 8 semaines de
+    donnees. Garder `volume_actuel_hebdo` comme plancher permanent maintiendrait
+    un athlete detrained a un volume declare des mois plus tot.
+    """
+    volume = volume_de_reference(contexte, etat, params)
+    if volume <= 0:
+        # Sans volume de reference, L1 emet des budgets nuls et le plan sort
+        # avec 28 semaines de seances a zero minute — sans rien signaler. Un
+        # plan absurde doit etre impossible, pas silencieux (§0.1).
+        raise ValueError(
+            "aucun volume de reference : renseigner `contexte.volume_actuel_hebdo` "
+            "(demarrage a froid, §1.1) ou fournir un `journal_reel` non vide. "
+            "Sans lui, tous les budgets valent zero."
+        )
+    return volume
+
+
+def generer_plan(
+    contexte: Contexte,
+    catalogue: Catalogue,
+    date_debut: date,
+    etat: Etat | None = None,
+    decisions_bloc: dict[int, DecisionBloc] | None = None,
+    journal: JournalDecisions | None = None,
+    journal_reel: JournalExecutions | None = None,
+    timestamp: datetime = EPOCH,
+    params: Params | None = None,
+) -> ResultatGeneration:
+    """Genere le plan complet, de `date_debut` a la course. Fait tourner L0.
+
+    Ne prend PAS de readiness : INV-05 par construction.
+
+    `decisions_bloc` porte les decisions L1 prises manuellement (§7), indexees par
+    numero de bloc. Un bloc absent vaut PROGRESSE.
+
+    `journal_reel` amorce la projection avec l'historique reel de l'athlete.
+
+    Pour replanifier en cours de saison, utiliser `replanifier` : §2 dit que L0
+    "ne tourne qu'une fois, sauf changement d'objectif ou blessure".
+    """
+    params = params or params_defaut()
+    journal = journal or JournalDecisions()
+    etat = etat or Etat(athlete_id=contexte.athlete_id, date_reference=date_debut)
+
+    semaines, fallbacks = _derouler(
+        macro=construire_macro(date_debut, contexte.objectif.date, params),
+        contexte=contexte,
+        catalogue=catalogue,
+        etat=etat,
+        volume_reference=_volume_de_depart(contexte, etat, params),
+        decisions_bloc=decisions_bloc or {},
+        # Discriminant de generation : replanifier a une autre date produit des
+        # seances distinctes, meme sur la meme semaine calendaire. Date et non
+        # horodatage — la generation reste sans horloge (INV-10).
+        generation=f"{date_debut:%Y%m%d}",
+        prefixe=(),
+        journal=journal,
+        projection=journal_reel or JournalExecutions(),
+        timestamp=timestamp,
+        params=params,
+    )
+    return _resultat(contexte, catalogue, semaines, fallbacks, journal, etat, params)
+
+
+def replanifier(
+    plan: Plan,
+    contexte: Contexte,
+    catalogue: Catalogue,
+    a_partir_de: date,
+    etat: Etat,
+    decisions_bloc: dict[int, DecisionBloc] | None = None,
+    journal: JournalDecisions | None = None,
+    journal_reel: JournalExecutions | None = None,
+    timestamp: datetime = EPOCH,
+    params: Params | None = None,
+) -> ResultatGeneration:
+    """Refait L1 et L2 a partir d'une semaine, en CONSERVANT le macro de L0.
+
+    §2 : "L0 ne tourne qu'une fois, sauf changement d'objectif ou blessure." Une
+    replanification de fin de bloc est une decision de L1 — les phases, les
+    semaines de decharge et la date d'affutage ne bougent pas.
+
+    Repasser par `generer_plan` reconstruirait le macro depuis la date du jour :
+    il rognerait la base deja effectuee, decalerait les phases, et refuserait
+    meme de generer des qu'il reste moins que specifique + affutage — alors que
+    l'athlete a deja fait la moitie du specifique.
+
+    Les semaines anterieures a `a_partir_de` sont conservees telles quelles.
+    """
+    params = params or params_defaut()
+    journal = journal or JournalDecisions()
+
+    conservees = tuple(w for w in plan.semaines if w.debut < a_partir_de)
+    a_refaire = tuple(w for w in plan.semaines if w.debut >= a_partir_de)
+    if not a_refaire:
+        return _resultat(
+            contexte, catalogue, list(conservees), [], journal, etat, params
+        )
+
+    macro = tuple(
+        SemaineMacro(
+            numero=w.numero, debut=w.debut, phase=w.phase,
+            est_decharge=w.est_decharge, semaine_bloc=w.semaine_bloc,
+        )
+        for w in a_refaire
+    )
+    derniere_charge = next(
+        (w.volume for w in reversed(conservees) if not w.est_decharge), 0.0
+    )
+    semaines, fallbacks = _derouler(
+        macro=macro,
+        contexte=contexte,
+        catalogue=catalogue,
+        etat=etat,
+        volume_reference=max(
+            derniere_charge, _volume_de_depart(contexte, etat, params)
+        ),
+        decisions_bloc=decisions_bloc or {},
+        generation=f"{a_partir_de:%Y%m%d}",
+        prefixe=conservees,
+        journal=journal,
+        projection=journal_reel or JournalExecutions(),
+        timestamp=timestamp,
+        params=params,
+    )
+    return _resultat(
+        contexte, catalogue, [*conservees, *semaines], fallbacks, journal,
+        etat, params,
+    )
+
+
+def _resultat(
+    contexte: Contexte,
+    catalogue: Catalogue,
+    semaines: list[SemainePlan],
+    fallbacks: list[str],
+    journal: JournalDecisions,
+    etat: Etat,
+    params: Params,
+) -> ResultatGeneration:
     plan = Plan(
         athlete_id=contexte.athlete_id,
         date_course=contexte.objectif.date,

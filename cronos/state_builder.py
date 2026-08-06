@@ -212,7 +212,11 @@ def construire_etat(
         for e in fenetre(params.i("etat.fenetre_adherence_jours"))
         if e.compte_pour_adherence
     ]
-    if fen_adherence:
+    # Meme principe que §1.4 pour la readiness : pas de declenchement sur un
+    # point isole. Deux seances prevues en debut de plan, dont une sautee, ne
+    # font pas une adherence de 50 % — elles ne font pas une adherence du tout.
+    n_minimum = params.i("etat.n_seances_minimum_adherence")
+    if len(fen_adherence) >= n_minimum:
         tenues = sum(
             1
             for e in fen_adherence

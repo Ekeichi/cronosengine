@@ -49,6 +49,10 @@ escalade:
   # expiration possible. Au-dela de ce delai, le moteur reclame une confirmation
   # humaine — il ne leve jamais le filtre seul.
   blessure_delai_revue_jours: 21
+  # [INVENTE] Une escalade est une DEMANDE a L1, qui tranche en fin de bloc.
+  # La reemettre chaque matin pendant que l'episode dure noierait le seul canal
+  # de remontee vers L1 (§2).
+  periode_refractaire_jours: 10
 
 # --- §1.3 State builder -------------------------------------------------------
 etat:
@@ -66,6 +70,9 @@ etat:
   srpe_fenetre_jours: 7               # §1.3 srpe_ratio_7j
   cout_ecc_eleve_seuil: 4             # jours_depuis_ecc compte les seances a cout >= k
   fenetre_adherence_jours: 14         # §2 escalade "adherence < 60 % sur 2 semaines"
+  # [INVENTE] En dessous, l'adherence n'est pas interpretable — meme principe
+  # que §1.4 : pas de declenchement sur un point isole.
+  n_seances_minimum_adherence: 5
   fenetre_douleur_jours: 14           # [INVENTE] fenetre de veille sur les douleurs
   jours_depuis_ecc_sans_historique: 999  # sentinelle : aucune seance ecc connue
   # §1.1 : le profil sportif declare est un "demarrage a froid, remplace par

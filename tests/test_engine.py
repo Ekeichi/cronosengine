@@ -577,3 +577,69 @@ def test_un_historique_reel_suffit_a_amorcer_le_plan():
         etat=etat, params=PARAMS,
     )
     assert sum(w.volume for w in resultat.plan.semaines) > 0
+
+
+def test_replanifier_ne_rejoue_pas_l0():
+    """§2 : "L0 ne tourne qu'une fois, sauf changement d'objectif ou blessure."
+
+    Une replanification de fin de bloc est une decision de L1. Repasser par
+    `generer_plan` reconstruirait le macro depuis la date du jour : il rognerait
+    la base deja effectuee, decalerait les phases, et refuserait meme de generer
+    des qu'il reste moins que specifique + affutage — alors que l'athlete a deja
+    fait la moitie du specifique.
+    """
+
+    from cronos.engine import replanifier
+
+    initial = _plan()
+    reprise = initial.plan.semaines[12].debut
+    etat = construire_etat(fx.journal([]), CATALOGUE, reprise, "ath-001", PARAMS)
+
+    refait = replanifier(
+        initial.plan, fx.contexte(), CATALOGUE, reprise, etat=etat, params=PARAMS
+    )
+    avant = {(w.numero, w.phase, w.est_decharge) for w in initial.plan.semaines}
+    apres = {(w.numero, w.phase, w.est_decharge) for w in refait.plan.semaines}
+    assert avant == apres, "le macro a bouge"
+
+    # Les semaines anterieures sont conservees a l'identique.
+    for a, b in zip(initial.plan.semaines[:12], refait.plan.semaines[:12]):
+        assert a.seances == b.seances
+
+
+def test_replanifier_tard_dans_la_saison_ne_leve_pas():
+    """Huit semaines avant la course, `generer_plan` refuse (specifique +
+    affutage sont incompressibles). `replanifier` doit tenir : le specifique est
+    a moitie fait."""
+    import pytest
+
+    from cronos.engine import replanifier
+
+    initial = _plan()
+    tard = initial.plan.semaines[20].debut
+    etat = construire_etat(fx.journal([]), CATALOGUE, tard, "ath-001", PARAMS)
+
+    with pytest.raises(ValueError, match="incompressibles"):
+        generer_plan(fx.contexte(), CATALOGUE, tard, etat=etat, params=PARAMS)
+
+    refait = replanifier(
+        initial.plan, fx.contexte(), CATALOGUE, tard, etat=etat, params=PARAMS
+    )
+    assert len(refait.plan.semaines) == len(initial.plan.semaines)
+
+
+def test_deux_generations_ne_partagent_aucun_identifiant_de_seance():
+    """`seance_prevue_id` est la cle de jointure entre une decision et son
+    execution (§1.2, §5). Derive du rang RELATIF de la semaine, il entrait en
+    collision des qu'on replanifiait — une execution se serait rattachee a la
+    mauvaise decision."""
+    from datetime import timedelta
+
+    a = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    b = generer_plan(
+        fx.contexte(), CATALOGUE, fx.LUNDI + timedelta(weeks=8), params=PARAMS
+    )
+    ids_a = {s.seance_prevue_id for s in a.plan.seances}
+    ids_b = {s.seance_prevue_id for s in b.plan.seances}
+    assert ids_a and ids_b
+    assert not (ids_a & ids_b)

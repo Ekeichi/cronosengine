@@ -195,6 +195,10 @@ def placer_slots(
 ) -> tuple[Slot, ...]:
     """Ouvre les slots de la semaine, du plus contraint au plus souple (§3.2).
 
+    Les `slot_id` portent la DATE de la semaine, pas son rang dans le plan : un
+    rang relatif est reattribue a chaque regeneration et fabriquerait des
+    identifiants qui entrent en collision avec le plan precedent.
+
     Le placement previent par construction les regles de §4 qui portent sur les
     DATES : >= 48 h entre deux qualites, >= 72 h entre deux charges excentriques,
     jamais de qualite le lendemain de la sortie longue, un jour de repos complet.
@@ -273,7 +277,7 @@ def placer_slots(
         duree_sl = min(duree_sl, plafond_sortie_longue)
 
     slot_sl = Slot(
-        slot_id=f"{semaine.numero}-sl",
+        slot_id=f"{semaine.debut:%Y%m%d}-sl",
         date=jour_sl,
         type=SlotType.SORTIE_LONGUE,
         duree_dispo=duree_sl,
@@ -335,7 +339,7 @@ def placer_slots(
             reste -= taille
             poses.append(
                 Slot(
-                    slot_id=f"{semaine.numero}-q{i}",
+                    slot_id=f"{semaine.debut:%Y%m%d}-q{i}",
                     date=jour,
                     type=SlotType.QUALITE,
                     duree_dispo=taille,
@@ -388,7 +392,7 @@ def placer_slots(
                 meilleur = (
                     cle,
                     Slot(
-                        slot_id=f"{semaine.numero}-desc",
+                        slot_id=f"{semaine.debut:%Y%m%d}-desc",
                         date=jour,
                         type=SlotType.DESCENTE,
                         duree_dispo=taille,
@@ -423,7 +427,7 @@ def placer_slots(
         for i, jour in enumerate(choisis):
             slots.append(
                 Slot(
-                    slot_id=f"{semaine.numero}-f{i}",
+                    slot_id=f"{semaine.debut:%Y%m%d}-f{i}",
                     date=jour,
                     type=SlotType.FACILE,
                     duree_dispo=min(dispo(jour), part),

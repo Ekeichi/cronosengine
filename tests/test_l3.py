@@ -432,3 +432,37 @@ def test_l1_ne_recoit_que_des_agregats():
     assert agregats.jours_consecutifs_hrv_basse == 6
     # Des compteurs, jamais une mesure : impossible de remonter a la HRV.
     assert not hasattr(agregats, "hrv")
+
+
+def test_une_escalade_ne_se_repete_pas_tant_que_l_episode_dure():
+    """L'escalade est le SEUL canal de remontee vers L1 (§2), et L1 tranche en
+    fin de bloc. Reemettre la meme demande chaque matin pendant une semaine de
+    HRV basse noierait le signal — sur une saison simulee, un seul episode
+    produisait huit semaines d'escalades quotidiennes."""
+    canal = CanalReadiness(
+        {
+            JOUR - timedelta(days=d): Readiness(
+                date=JOUR - timedelta(days=d), hrv=ecart(-0.9)
+            )
+            for d in range(20)
+        },
+        PARAMS,
+    )
+    seance = fx.seance(JOUR, SlotType.QUALITE, duree=60.0)
+    historique = HistoriqueL3()
+    emissions = []
+    for delta in range(8):
+        jour = JOUR - timedelta(days=7 - delta)
+        resultat = decider(
+            jour=jour, seance=fx.seance(jour, SlotType.QUALITE, duree=60.0),
+            etat=fx.etat(), contexte=fx.contexte(), canal=canal,
+            catalogue=CATALOGUE, historique=historique, params=PARAMS,
+        )
+        historique = resultat.historique
+        emissions += [
+            e.declencheur
+            for e in resultat.escalades
+            if e.declencheur == Declencheur.HRV_PROLONGEE
+        ]
+    assert seance is not None
+    assert 1 <= len(emissions) <= 2, emissions

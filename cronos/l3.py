@@ -59,9 +59,29 @@ class HistoriqueL3:
     """Journal des decisions L3, indispensable a l'hysteresis et au plafond."""
 
     jours: dict[date, JourL3] = field(default_factory=dict)
+    #: Derniere emission de chaque declencheur d'escalade. Une escalade est une
+    #: DEMANDE a L1, qui tranche en fin de bloc ; la reemettre chaque matin
+    #: pendant que l'episode dure ne fait que noyer le signal.
+    escalades: dict[str, date] = field(default_factory=dict)
 
     def avec(self, jour: JourL3) -> HistoriqueL3:
-        return HistoriqueL3(jours={**self.jours, jour.date: jour})
+        return HistoriqueL3(
+            jours={**self.jours, jour.date: jour}, escalades=dict(self.escalades)
+        )
+
+    def avec_escalades(
+        self, jour: date, declencheurs: tuple[str, ...]
+    ) -> HistoriqueL3:
+        return HistoriqueL3(
+            jours=dict(self.jours),
+            escalades={**self.escalades, **{d: jour for d in declencheurs}},
+        )
+
+    def escalade_deja_emise(
+        self, declencheur: str, jour: date, refractaire: int
+    ) -> bool:
+        derniere = self.escalades.get(declencheur)
+        return derniere is not None and (jour - derniere).days < refractaire
 
     def compte_drapeaux(self) -> dict[date, int]:
         return {d: j.n_drapeaux for d, j in self.jours.items()}
@@ -433,6 +453,20 @@ def decider(
     escalades = evaluer_escalade(jour, historique, etat, contexte, canal, params)
     if escalade_plafond is not None:
         escalades = [escalade_plafond, *escalades]
+
+    # Periode refractaire : tant que l'episode dure, la demande a L1 reste la
+    # meme. La repeter chaque matin transformerait le canal d'escalade — qui
+    # est le SEUL canal de remontee vers L1 (§2) — en bruit de fond.
+    refractaire = params.i("escalade.periode_refractaire_jours")
+    nouvelles = tuple(
+        e
+        for e in escalades
+        if not historique.escalade_deja_emise(e.declencheur, jour, refractaire)
+    )
+    historique = historique.avec_escalades(
+        jour, tuple(e.declencheur for e in nouvelles)
+    )
+    escalades = list(nouvelles)
 
     return ResultatL3(
         seance=seance_finale,
