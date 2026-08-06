@@ -25,6 +25,7 @@ from .l3 import decider, lever_drapeaux
 from .params import Params, params_defaut
 from .plan import Budgets, Plan, SeancePrevue, SemainePlan, Slot
 from .readiness import CanalReadiness, Readiness, construire_readiness
+from .rendu import decrire, texte
 from .state_builder import construire_etat
 from .validator import Violation, est_valide, valider
 
@@ -56,6 +57,7 @@ __all__ = [
     "construire_macro",
     "construire_readiness",
     "decider",
+    "decrire",
     "emettre_budgets",
     "est_valide",
     "filtrer",
@@ -67,6 +69,7 @@ __all__ = [
     "placer_slots",
     "scorer",
     "selectionner",
+    "texte",
     "valider",
     "vue_athlete",
 ]

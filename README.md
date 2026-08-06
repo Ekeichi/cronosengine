@@ -181,7 +181,8 @@ après.
 ```bash
 uv venv && uv pip install -e ".[dev]"
 .venv/bin/python demo.py        # génère un plan, le valide, pilote une journée
-.venv/bin/python -m pytest -q   # 239 tests
+.venv/bin/python simulation.py   # 28 semaines simulees, jour par jour
+.venv/bin/python -m pytest -q     # 260 tests
 ```
 
 ```python
@@ -197,7 +198,16 @@ resultat.journal      # selection + reparation, par séance
 vue = vue_athlete(resultat.plan, semaine_courante=0, params=params_defaut())
 vue.bloc_courant      # détail des séances
 vue.horizon           # phases, volume cible, décharges
+
+texte(seance, catalogue)
+# "Seuil en blocs continus — 63 min — 4 x 8 min en seuil, recup 3 min (126 m D+)"
 ```
+
+`replanifier()` refait L1 et L2 à partir d'une semaine **sans rejouer L0** :
+§2 dit que le macro ne tourne qu'une fois. `simulation.py N` fait vivre une
+saison de N semaines à un athlète synthétique, avec readiness, adhérence
+imparfaite et décisions de bloc — c'est elle qui a trouvé la moitié des défauts
+corrigés jusqu'ici.
 
 ## Où lire quoi
 
@@ -216,6 +226,7 @@ vue.horizon           # phases, volume cible, décharges
 | `cronos/l2.py` | filtre, score, paramétrisation | §3 |
 | `cronos/l3.py` | drapeaux, table de décision, escalade | §2 |
 | `cronos/decision_event.py` | traçabilité | §5 |
+| `cronos/rendu.py` | mise en phrase des séances | — |
 | `cronos/l0.py`, `cronos/l1.py` | gabarits, hors périmètre V0 | §7 |
 
 Les dix invariants de §6 sont dans `tests/test_invariants.py`. Ceux qui sont
