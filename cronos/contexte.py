@@ -119,6 +119,9 @@ class Contexte:
     plus_longue_sortie_12m: float | None = None
     d_plus_hebdo_actuel: float | None = None
     force_reguliere: bool = False
+    #: Vitesse maximale aerobie, km/h. Optionnelle : sans elle, aucune allure
+    #: n'est prescrite — le rendu se rabat sur la zone et le RPE.
+    vma: float | None = None
     sports_complementaires: tuple[str, ...] = ()
 
     # --- experience (non derivable) ---

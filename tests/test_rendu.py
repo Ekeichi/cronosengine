@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -16,8 +17,14 @@ import fixtures as fx
 from cronos import rendu
 from cronos.engine import generer_plan
 from cronos.plan import seance_depuis_archetype
-from cronos.rendu import consigne, decrire, texte
-from cronos.types import SlotType
+from cronos.rendu import (
+    allure_prescriptible,
+    allures_de,
+    consigne,
+    decrire,
+    texte,
+)
+from cronos.types import SlotType, Zone
 
 PARAMS = fx.params()
 CATALOGUE = fx.catalogue()
@@ -115,15 +122,94 @@ def test_toutes_les_seances_d_un_plan_se_rendent():
         assert "None" not in ligne and "{" not in ligne
 
 
-def test_le_rendu_ne_lit_ni_l_etat_ni_les_politiques():
-    """Changer la formulation d'une consigne ne doit pas pouvoir changer un
-    plan : le module ne connait que la seance et le catalogue."""
+def test_le_rendu_ne_touche_a_aucune_politique():
+    """Changer la formulation d'une consigne ne doit pas pouvoir changer un plan.
+
+    Formule en interdiction et non en liste blanche : le module a le droit de
+    lire des donnees declaratives (le contexte, les parametres) — ce qu'il ne
+    doit jamais toucher, ce sont les politiques et l'etat derive.
+    """
     arbre = ast.parse(Path(inspect.getfile(rendu)).read_text(encoding="utf-8"))
     importes = {
         n.module.lstrip(".")
         for n in ast.walk(arbre)
         if isinstance(n, ast.ImportFrom) and n.module
     }
-    assert importes <= {"__future__", "dataclasses", "catalogue", "plan", "types"}
-    for interdit in ("etat", "l0", "l1", "l2", "l3", "engine", "params", "validator"):
+    for interdit in (
+        "etat", "state_builder", "l0", "l1", "l2", "l3", "engine",
+        "validator", "readiness", "execution",
+    ):
         assert interdit not in importes, interdit
+
+
+# ---------------------------------------------------------------------------
+# Allures — uniquement la ou elles ont un sens
+# ---------------------------------------------------------------------------
+
+
+def _allures(vma: float = 16.0):
+    return allures_de(replace(fx.contexte(), vma=vma), PARAMS)
+
+
+def test_sans_vma_aucune_allure_n_est_prescrite():
+    """Meme principe que la readiness absente : on ne fabrique pas une
+    precision qu'on n'a pas."""
+    assert allures_de(fx.contexte(), PARAMS) is None
+    seance = _seance("seuil_continu", 75.0, 2)
+    assert "km" not in consigne(seance, CATALOGUE, None)
+    assert decrire(seance, CATALOGUE, None).allure is None
+
+
+def test_une_seance_de_piste_recoit_son_allure():
+    seance = _seance("seuil_continu", 75.0, 2)
+    ligne = consigne(seance, CATALOGUE, _allures())
+    assert "en seuil a 4:16–4:41/km" in ligne
+
+
+def test_une_seance_en_relief_ne_recoit_aucune_allure():
+    """Sur 2 min de montee raide, la vitesse depend de la pente et pas de
+    l'intensite : prescrire une allure y serait faussement precis."""
+    for archetype_id in (
+        "cote_force_lente", "vo2_cotes_courtes", "descente_technique",
+        "seuil_cote_longue",
+    ):
+        seance = _seance(archetype_id, 70.0, 3)
+        assert "km" not in consigne(seance, CATALOGUE, _allures()), archetype_id
+        assert decrire(seance, CATALOGUE, _allures()).allure is None
+
+
+def test_un_terrain_vide_ne_vaut_pas_terrain_plat():
+    """Le terrain vide signifie "court partout", donc du relief possible. Or un
+    ensemble vide est inclus dans n'importe quel autre : sans test de
+    non-vacuite, toute l'endurance fondamentale recevrait une allure de piste."""
+    assert CATALOGUE["ef_moyenne"].terrain == frozenset()
+    assert not allure_prescriptible(CATALOGUE["ef_moyenne"])
+    assert allure_prescriptible(CATALOGUE["seuil_continu"])
+
+
+def test_une_vma_plus_haute_donne_des_allures_plus_rapides():
+    lent = _allures(14.0).fourchette(Zone.Z3)
+    rapide = _allures(18.0).fourchette(Zone.Z3)
+    assert lent != rapide
+    # "4:16" < "5:00" en comparaison lexicale sur mm:ss a une seule minute
+    assert rapide < lent
+
+
+def test_les_allures_s_ordonnent_de_l_endurance_au_sprint():
+    """Plus la zone monte, plus l'allure est rapide — donc le nombre de minutes
+    par kilometre descend."""
+    allures = _allures()
+    bornes = [allures.par_zone[Zone(z)][0] for z in (1, 2, 3, 4, 5)]
+    assert bornes == sorted(bornes, reverse=True)
+
+
+def test_les_allures_ne_changent_pas_le_plan():
+    """La couche de rendu est une couche de rendu : deux plans generes pour le
+    meme athlete avec et sans VMA sont identiques."""
+    from cronos.engine import generer_plan
+
+    sans = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    avec = generer_plan(
+        replace(fx.contexte(), vma=16.0), CATALOGUE, fx.LUNDI, params=PARAMS
+    )
+    assert sans.plan == avec.plan

@@ -176,6 +176,24 @@ cibles_phase:
     vo2max: 0.01
     technique: 0.01
 
+# --- Allures cibles (couche de rendu, hors spec) -----------------------------
+# La spec raisonne en ZONES, ce qui est juste : une zone est invariante au
+# terrain, une allure non. Sur 13 des 21 archetypes le travail se fait en montee
+# ou en descente, ou la vitesse depend de la pente et pas de l'intensite.
+#
+# Mais sur PISTE et sur PLAT l'allure est le meilleur ancrage disponible : la
+# FC arrive trop tard sur des repetitions d'une minute, et le RPE est grossier.
+# Ces fourchettes ne sont prescrites que la — jamais en relief.
+allures:
+  #: Bornes en fraction de VMA. [INVENTE] au sens de la spec, mais ce sont les
+  #: valeurs usuelles de la litterature d'entrainement.
+  pct_vma_par_zone:
+    1: [0.60, 0.70]
+    2: [0.70, 0.80]
+    3: [0.80, 0.88]
+    4: [0.92, 1.00]
+    5: [1.00, 1.10]
+
 # --- §3.5 Parametrisation -----------------------------------------------------
 # n_reps = min + (max - min) * f(ctl_normalise, n_fois_deja_fait)
 # La spec donne la forme, pas f. [INVENTE] : f = a*ctl_norm + b*familiarite.

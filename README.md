@@ -199,9 +199,14 @@ vue = vue_athlete(resultat.plan, semaine_courante=0, params=params_defaut())
 vue.bloc_courant      # détail des séances
 vue.horizon           # phases, volume cible, décharges
 
-texte(seance, catalogue)
-# "Seuil en blocs continus — 63 min — 4 x 8 min en seuil, recup 3 min (126 m D+)"
+texte(seance, catalogue, allures_de(contexte, params_defaut()))
+# "Seuil en blocs continus — 75 min — 2 x 8 min en seuil a 4:16–4:41/km, recup 3 min"
 ```
+
+Les allures ne sont prescrites que sur **piste et plat**, et seulement si
+l'athlète a déclaré une VMA. Ailleurs la vitesse dépend de la pente et pas de
+l'intensité : sur 13 des 21 archétypes le travail se fait en montée ou en
+descente, et une allure y serait faussement précise.
 
 `replanifier()` refait L1 et L2 à partir d'une semaine **sans rejouer L0** :
 §2 dit que le macro ne tourne qu'une fois. `simulation.py N` fait vivre une
