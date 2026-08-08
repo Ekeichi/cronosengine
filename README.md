@@ -182,7 +182,7 @@ après.
 uv venv && uv pip install -e ".[dev]"
 .venv/bin/python demo.py        # génère un plan, le valide, pilote une journée
 .venv/bin/python simulation.py   # 28 semaines simulees, jour par jour
-.venv/bin/python -m pytest -q     # 260 tests
+.venv/bin/python -m pytest -q     # 278 tests
 ```
 
 ```python
@@ -222,7 +222,7 @@ corrigés jusqu'ici.
 | `HYPOTHESES.md` | **ce que la spec ne dit pas, et ce qui a été décidé à sa place** |
 | `inputs.yaml` | registre des inputs, groupe par groupe |
 | `params.yaml` | toute valeur chiffrée, nommée — aucune constante en dur |
-| `catalogue/archetypes.yaml` | le catalogue de séances (21 archétypes) |
+| `catalogue/archetypes.yaml` | le catalogue de séances (25 archétypes, trail + route) |
 
 | Module | Rôle | Spec |
 |---|---|---|

@@ -244,6 +244,9 @@ validateur:
   # (stimulus trop traumatisant a budget reduit), donc la fenetre doit pouvoir
   # l'enjamber. Elle garantit au moins une descente par bloc.
   descente_fenetre_jours: 14
+  #: [INVENTE] En dessous de ce D- de course, la descente n'est pas une cible
+  #: d'entrainement : R11 ne s'applique pas.
+  descente_d_moins_minimum_m: 800
 
 # --- §2 L0 : gabarit macro fige (hors perimetre V0, ecrit a la main) ---------
 # Construit a rebours de la date de course. Si le temps manque, on rogne la base,

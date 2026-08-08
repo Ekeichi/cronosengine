@@ -31,6 +31,7 @@ class Regle:
     PROGRESSION_D_PLUS = "R12_progression_d_plus"
     VOLUME_ET_INTENSITE = "R04b_jamais_volume_et_intensite"
     DECHARGE_CADENCE = "R05a_decharge_toutes_les_3_a_4_semaines"
+    AFFUTAGE_DESCEND = "R13_l_affutage_descend"
     DECHARGE_AMPLEUR = "R05b_decharge_reduction_30_a_40pct"
     DECHARGE_INTENSITE = "R05c_decharge_intensite_partiellement_maintenue"
     SORTIE_LONGUE_PART = "R06_sortie_longue_max_35pct_du_volume"
@@ -48,6 +49,7 @@ REGLES_HORS_SPEC: frozenset[str] = frozenset(
     {
         "R11_exposition_minimale_a_la_descente",  # reciproque de R10 (H-03)
         "R12_progression_d_plus",  # rampe de denivele (H-06)
+        "R13_l_affutage_descend",  # contrepartie de l'exemption de R05a
     }
 )
 
@@ -281,8 +283,16 @@ def _valider_decharges(
     indices_decharge = [w.numero for w in semaines if w.est_decharge]
 
     # --- cadence : jamais plus de `cadence_max` semaines de charge d'affilee ---
+    # L'affutage en est exempte : c'est deja une reduction continue, il n'y a
+    # aucune accumulation a rompre. Sans cette exemption le compteur courait
+    # jusqu'a la course — un plan de 26 ou 30 semaines echouait, celui de 28
+    # passait par chance, selon l'alignement des blocs.
+    # L'exemption est CONDITIONNELLE : elle ne vaut que si l'affutage descend
+    # reellement (verifie juste apres). Sans quoi elle masquerait un vrai defaut.
     consecutives = 0
     for semaine in semaines:
+        if semaine.phase is Phase.AFFUTAGE:
+            continue
         if semaine.est_decharge:
             consecutives = 0
             continue
@@ -310,6 +320,22 @@ def _valider_decharges(
                         f"semaine(s) < {cadence_min}"
                     ),
                     semaine=suivant,
+                )
+            )
+
+    # --- l'affutage doit descendre, puisqu'on l'exempte de la cadence ---------
+    affutage = [w for w in semaines if w.phase is Phase.AFFUTAGE]
+    for precedente, semaine in zip(affutage, affutage[1:]):
+        if semaine.volume > precedente.volume + 1e-9:
+            violations.append(
+                Violation(
+                    regle=Regle.AFFUTAGE_DESCEND,
+                    message=(
+                        f"volume {semaine.volume:.0f} min > {precedente.volume:.0f} min "
+                        f"(S{precedente.numero}) : l'affutage remonte, alors qu'il est "
+                        "exempte de la cadence des decharges parce qu'il descend"
+                    ),
+                    semaine=semaine.numero,
                 )
             )
 
@@ -418,7 +444,12 @@ def _valider_exposition_descente(
     phase specifique, au moins un slot descente par fenetre glissante de `n`
     jours. Le budget ecc plafonne par le haut, cette regle plancher par le bas.
     """
-    if contexte is None or contexte.objectif.profil.d_moins <= 0:
+    # Plancher : en dessous, la descente n'est pas une cible d'entrainement.
+    # Un marathon route porte 120 m de D- sur 42 km — du bruit de terrain, pas
+    # un stimulus a programmer. Sans ce plancher, R11 exigeait des seances de
+    # descente dediees pour une course plate.
+    plancher = params.f("validateur.descente_d_moins_minimum_m")
+    if contexte is None or contexte.objectif.profil.d_moins < plancher:
         return []
     fenetre = params.i("validateur.descente_fenetre_jours")
     specifiques = [w for w in semaines if w.phase is Phase.SPECIFIQUE]

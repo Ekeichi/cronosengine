@@ -276,6 +276,54 @@ zone 1 tenus partout (72 % au minimum hebdomadaire, pour un seuil à 70 %).
 
 ---
 
+## H-08 — Le moteur n'est pas spécifique au trail, le catalogue l'est *(gap)*
+
+Testé en générant une préparation **marathon route** (42,2 km, 120 m de D+).
+L'architecture transfère telle quelle : phases, budgets, filtre, score, L3,
+invariants. Aucun code n'a eu à changer pour ça.
+
+Le terme de spécificité fait même le travail tout seul : sur un profil plat, il
+écarte l'intégralité du catalogue montagne sans qu'aucun filtre ne s'en mêle.
+
+Trois choses ont dû être corrigées, et **deux d'entre elles touchaient aussi le
+trail** :
+
+**R05a échouait selon la longueur du plan.** L'affûtage ne porte jamais de
+décharge, donc le compteur de semaines de charge consécutives courait jusqu'à la
+course. Un plan de 26 ou 30 semaines violait la cadence ; celui de 28 passait
+*par chance*, selon l'alignement des blocs. L'affûtage en est maintenant exempté
+— c'est déjà une réduction continue, il n'y a aucune accumulation à rompre.
+
+L'exemption est **conditionnelle** : R13 vérifie que l'affûtage descend
+réellement. Sans cette contrepartie, l'exemption masquerait un vrai défaut.
+
+**Des archétypes déclarés plats fabriquaient du dénivelé.** `sl_plate` déclarait
+3 m/min, soit 435 m de D+ sur 145 min — ce n'est plus une « sortie longue
+roulante ». Sur un plan route entièrement plat, ça suffisait à faire échouer la
+rampe de dénivelé. Tout archétype dont le terrain est explicitement `plat` ou
+`piste` porte désormais un dénivelé nul, et un test le verrouille.
+
+**R11 exigeait de la descente pour une course plate.** Elle se déclenchait dès
+`d_moins > 0` — 120 m sur 42 km, c'est du bruit de terrain. Un plancher a été
+ajouté.
+
+Ce qui ne transfère pas, c'est le **catalogue**, et c'est exactement ce que la
+spec prévoit : un espace d'actions fini, qu'on étend par le YAML et pas par le
+code. Il manquait quatre archétypes route, dont la séance à allure de course —
+la plus importante d'une préparation marathon.
+
+| | avant | après |
+|---|---|---|
+| marathon — violations | 4 | **0** |
+| marathon — replis | 16 % | **6 %** |
+| trail 65 km — violations | 1 | **0** |
+| trail 65 km — replis | 4 % | **3 %** |
+
+Le dernier trou identifié et comblé : **en base 1, aucune séance de qualité sur
+plat n'existait**. Les seules disponibles à cette phase étaient des côtes.
+
+---
+
 ## Ce qui reste faux et le restera jusqu'à calibration
 
 - **`tss_par_min`** : placeholders (§8). Le budget de charge est faux, donc `ctl`,

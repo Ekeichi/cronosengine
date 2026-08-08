@@ -13,7 +13,17 @@ from cronos.readiness import CanalReadiness, Readiness
 from cronos.state_builder import construire_etat
 import pytest
 
-from cronos.types import Action, Jour, Phase, SlotType, Statut, Terrain, Zone
+from cronos.contexte import Objectif, ProfilObjectif
+from cronos.types import (
+    Action,
+    Intention,
+    Jour,
+    Phase,
+    SlotType,
+    Statut,
+    Terrain,
+    Zone,
+)
 from cronos.validator import REGLES_HORS_SPEC, Regle
 
 PARAMS = fx.params()
@@ -643,3 +653,99 @@ def test_deux_generations_ne_partagent_aucun_identifiant_de_seance():
     ids_b = {s.seance_prevue_id for s in b.plan.seances}
     assert ids_a and ids_b
     assert not (ids_a & ids_b)
+
+
+# ---------------------------------------------------------------------------
+# Marathon route — le moteur n'est pas specifique au trail, le catalogue l'est
+# ---------------------------------------------------------------------------
+
+
+def _marathon():
+    from cronos.contexte import Descente, Montee
+    from cronos.types import SourceProfil
+
+    return fx.contexte(
+        athlete_id="marathon-01",
+        objectif=Objectif(
+            date=fx.COURSE,
+            distance_km=42.2,
+            d_plus=120.0,
+            technicite=1,
+            profil=ProfilObjectif(
+                source=SourceProfil.ESTIME,
+                d_moins=120.0,
+                plus_longue_montee=Montee(d_plus=30.0),
+                plus_longue_descente=Descente(d_moins=30.0, pente_moyenne_pct=1.5),
+                pct_distance_pente_sup_20=0.0,
+                temps_estime=195.0,
+            ),
+        ),
+        terrain_accessible=frozenset({Terrain.PLAT, Terrain.PISTE}),
+        vma=17.0,
+    )
+
+
+def test_un_marathon_route_se_genere_sans_violation():
+    resultat = generer_plan(_marathon(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    assert resultat.violations == [], [str(v) for v in resultat.violations]
+
+
+def test_le_score_ecarte_le_catalogue_montagne_sur_un_objectif_plat():
+    """Rien n'est filtre par la distance : c'est le terme de specificite qui
+    lit le profil plat de l'objectif et ecarte les cotes."""
+    resultat = generer_plan(_marathon(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    for seance in resultat.plan.seances:
+        archetype = CATALOGUE[seance.archetype_id]
+        assert archetype.intention is not Intention.DESCENTE, archetype.id
+        assert Terrain.MONTEE not in archetype.terrain, archetype.id
+
+
+def test_une_preparation_marathon_contient_de_l_allure_de_course():
+    """C'est la seance la plus importante d'une preparation marathon, et elle
+    n'existait pas : le catalogue etait entierement trail."""
+    resultat = generer_plan(_marathon(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    ids = {s.archetype_id for s in resultat.plan.seances}
+    assert "allure_specifique" in ids
+
+
+def test_r11_ne_demande_pas_de_descente_pour_une_course_plate():
+    """120 m de D- sur 42 km, c'est du bruit de terrain, pas un stimulus a
+    programmer."""
+    resultat = generer_plan(_marathon(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    assert Regle.DESCENTE_EXPOSITION not in {v.regle for v in resultat.violations}
+
+
+def test_un_archetype_declare_plat_ne_fabrique_pas_de_denivele():
+    """Declarer 3 m/min sur une "sortie longue roulante" fabrique 435 m de D+
+    sur 145 min — ce n'est plus une sortie roulante, et ca faisait echouer la
+    rampe de denivele sur un plan route entierement plat."""
+    plats = {Terrain.PLAT, Terrain.PISTE}
+    for archetype in CATALOGUE:
+        if archetype.terrain and archetype.terrain <= plats:
+            assert archetype.d_plus_par_min == 0, archetype.id
+            assert archetype.d_moins_par_min == 0, archetype.id
+
+
+@pytest.mark.parametrize("n_semaines", [24, 26, 28, 30, 32])
+def test_la_cadence_des_decharges_tient_a_toutes_les_durees(n_semaines):
+    """L'affutage ne porte jamais de decharge, donc le compteur de R05a courait
+    jusqu'a la course : un plan de 26 ou 30 semaines echouait, celui de 28
+    passait par chance selon l'alignement des blocs."""
+    from datetime import timedelta
+
+    contexte = fx.contexte()
+    debut = contexte.objectif.date - timedelta(weeks=n_semaines - 1)
+    debut -= timedelta(days=debut.weekday())
+    resultat = generer_plan(contexte, CATALOGUE, debut, params=PARAMS)
+    assert Regle.DECHARGE_CADENCE not in {v.regle for v in resultat.violations}
+
+
+def test_l_affutage_descend_puisqu_il_est_exempte_de_la_cadence():
+    """L'exemption de R05a est conditionnelle : elle ne vaut que si l'affutage
+    descend reellement. R13 est sa contrepartie."""
+    resultat = _plan()
+    affutage = [w for w in resultat.plan.semaines if w.phase is Phase.AFFUTAGE]
+    volumes = [w.volume for w in affutage]
+    assert len(volumes) >= 2
+    assert volumes == sorted(volumes, reverse=True), volumes
+    assert Regle.AFFUTAGE_DESCEND not in {v.regle for v in resultat.violations}

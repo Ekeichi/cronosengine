@@ -7,6 +7,11 @@
 # AVERTISSEMENT (§8) : les `tss_par_min` sont des PLACEHOLDERS tant qu'ils n'ont
 # pas ete recalibres sur donnees reelles. Le budget de charge est faux jusque-la.
 #
+# Un archetype dont le `terrain` est declare PLAT ou PISTE porte un denivele
+# NUL : declarer 3 m/min sur une "sortie longue roulante" fabrique 435 m de D+
+# sur 145 min, ce qui n'est plus une sortie roulante. C'est ce qui faisait
+# echouer la rampe de denivele sur un plan route entierement plat.
+#
 # `distribution_zones` doit sommer a 1. Elle doit etre HONNETE : declarer du Z2
 # incident sur une seance facile la fait compter dans le plafond de 3 seances
 # Z2/Z3 par semaine du validateur (§4).
@@ -75,8 +80,8 @@ archetypes:
     rpe_attendu: 2
     tss_par_min: 0.40
     distribution_zones: {1: 1.0}
-    d_plus_par_min: 1
-    d_moins_par_min: 1
+    d_plus_par_min: 0
+    d_moins_par_min: 0
 
   # ===========================================================================
   # ENDURANCE LONGUE — le slot le plus contraint, rempli en premier (§3.2)
@@ -98,8 +103,8 @@ archetypes:
     rpe_attendu: 5
     tss_par_min: 0.60
     distribution_zones: {1: 1.0}
-    d_plus_par_min: 3
-    d_moins_par_min: 3
+    d_plus_par_min: 0
+    d_moins_par_min: 0
     profil:
       plus_longue_montee: 120
       plus_longue_descente: 120
@@ -224,7 +229,8 @@ archetypes:
     prerequis:
       volume_7j_min: 180
     chaine: seuil
-    rang_chaine: 0
+    rang_chaine: 1
+    predecesseur: fartlek_leger
 
   - id: seuil_continu
     version: "1"
@@ -242,8 +248,8 @@ archetypes:
     rpe_attendu: 7
     tss_par_min: 1.15
     distribution_zones: {1: 0.60, 3: 0.40}
-    d_plus_par_min: 2
-    d_moins_par_min: 2
+    d_plus_par_min: 0
+    d_moins_par_min: 0
     profil:
       plus_longue_montee: 60
       plus_longue_descente: 60
@@ -283,6 +289,131 @@ archetypes:
     bornes: {n_reps_min: 3, n_reps_max: 5, duree_rep: 7, duree_recup: 5}
     prerequis:
       volume_7j_min: 240
+      a_deja_fait: {seuil_continu: 2}
+    chaine: seuil
+    rang_chaine: 2
+    predecesseur: seuil_continu
+
+  # ===========================================================================
+  # ROUTE — allure specifique, sur piste ou sur plat
+  #
+  # La seance a allure de course est la plus importante d'une preparation
+  # marathon, et elle n'existait pas : le catalogue etait entierement trail.
+  # Sur 26 semaines de plan route, 16 % des seances tombaient en repli faute de
+  # candidat de qualite sur terrain plat.
+  # ===========================================================================
+
+  - id: fartlek_leger
+    version: "1"
+    libelle: "Fartlek souple sur plat"
+    famille: seuil
+    intention: seuil
+    slots_compatibles: [qualite]
+    phases: [base_1, base_2]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 45
+    duree_max: 80
+    terrain: [plat, piste]
+    cout_ecc: nul
+    delai_ecc: 0
+    rpe_attendu: 5
+    tss_par_min: 0.85
+    distribution_zones: {1: 0.70, 2: 0.30}
+    d_plus_par_min: 0
+    d_moins_par_min: 0
+    profil:
+      plus_longue_montee: 20
+      plus_longue_descente: 20
+      pente_descente_pct: 1
+      technicite: 1
+    bornes: {n_reps_min: 4, n_reps_max: 8, duree_rep: 3, duree_recup: 2}
+    chaine: seuil
+    rang_chaine: 0
+
+  - id: allure_specifique
+    version: "1"
+    libelle: "Blocs a allure de course"
+    famille: seuil
+    intention: seuil
+    slots_compatibles: [qualite]
+    phases: [base_2, specifique, affutage]
+    distances_cibles: [court, moyen]
+    duree_min: 55
+    duree_max: 100
+    terrain: [plat, piste]
+    cout_ecc: nul
+    delai_ecc: 0
+    rpe_attendu: 6
+    tss_par_min: 1.05
+    distribution_zones: {1: 0.45, 3: 0.55}
+    d_plus_par_min: 0
+    d_moins_par_min: 0
+    profil:
+      plus_longue_montee: 20
+      plus_longue_descente: 20
+      pente_descente_pct: 1
+      technicite: 1
+    bornes: {n_reps_min: 2, n_reps_max: 4, duree_rep: 15, duree_recup: 4}
+    prerequis:
+      volume_7j_min: 220
+    chaine: seuil
+    rang_chaine: 1
+    predecesseur: tempo_vallonne
+
+  - id: sl_blocs_allure
+    version: "1"
+    libelle: "Sortie longue avec blocs a allure de course"
+    famille: endurance
+    intention: endurance_longue
+    slots_compatibles: [sortie_longue]
+    phases: [specifique]
+    distances_cibles: [court, moyen]
+    duree_min: 90
+    duree_max: 180
+    terrain: [plat]
+    cout_ecc: nul
+    delai_ecc: 0
+    rpe_attendu: 7
+    tss_par_min: 0.80
+    distribution_zones: {1: 0.70, 3: 0.30}
+    d_plus_par_min: 0
+    d_moins_par_min: 0
+    profil:
+      plus_longue_montee: 25
+      plus_longue_descente: 25
+      pente_descente_pct: 1
+      technicite: 1
+    bornes: {n_reps_min: 2, n_reps_max: 4, duree_rep: 12, duree_recup: 6}
+    prerequis:
+      volume_7j_min: 300
+      a_deja_fait: {sl_plate: 2, allure_specifique: 2}
+
+  - id: seuil_long_plat
+    version: "1"
+    libelle: "Seuil en blocs longs"
+    famille: seuil
+    intention: seuil
+    slots_compatibles: [qualite]
+    phases: [specifique]
+    distances_cibles: [court, moyen, long]
+    duree_min: 60
+    duree_max: 95
+    terrain: [plat, piste]
+    cout_ecc: nul
+    delai_ecc: 0
+    rpe_attendu: 7
+    tss_par_min: 1.18
+    distribution_zones: {1: 0.55, 3: 0.45}
+    d_plus_par_min: 0
+    d_moins_par_min: 0
+    profil:
+      plus_longue_montee: 20
+      plus_longue_descente: 20
+      pente_descente_pct: 1
+      technicite: 1
+    bornes: {n_reps_min: 2, n_reps_max: 3, duree_rep: 15, duree_recup: 4}
+    prerequis:
+      volume_7j_min: 260
       a_deja_fait: {seuil_continu: 2}
     chaine: seuil
     rang_chaine: 2
@@ -335,8 +466,8 @@ archetypes:
     rpe_attendu: 8
     tss_par_min: 1.25
     distribution_zones: {1: 0.70, 4: 0.20, 5: 0.10}
-    d_plus_par_min: 2
-    d_moins_par_min: 2
+    d_plus_par_min: 0
+    d_moins_par_min: 0
     profil:
       plus_longue_montee: 40
       plus_longue_descente: 40
