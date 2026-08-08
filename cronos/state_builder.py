@@ -47,21 +47,28 @@ def _archetype_de(execution: Execution, catalogue: Catalogue) -> Archetype | Non
 def _ewma(
     charges_par_jour: dict[date, float],
     jusqu_a: date,
-    constante_temps: float,
+    lissage: float,
     depart: date | None,
 ) -> float:
-    """EWMA a pas journalier, forme impulsion-reponse classique :
-    v_j = v_{j-1} + (charge_j - v_{j-1}) / tau
+    """Moyenne mobile exponentielle a pas journalier :
 
-    Iterer jour par jour (et pas seance par seance) est ce qui rend la valeur
-    independante de la granularite du journal, donc reproductible (INV-09).
+        v_j = v_{j-1} + lambda * (charge_j - v_{j-1})
+
+    `lissage` est le facteur lambda, un PARAMETRE NOMME et non `1 / fenetre`.
+    La distinction n'est pas cosmetique : avec `1 / 42`, une seance vieille de
+    quinze jours pese encore 0,70 dans la charge chronique ; avec la convention
+    EWMA `2 / (N + 1)` elle pese 0,49. La premiere forme decroit environ deux
+    fois trop lentement, et surestime donc la charge accumulee.
+
+    Iterer jour par jour, et non seance par seance, rend la valeur independante
+    de la granularite du journal — c'est la condition de INV-09.
     """
     if depart is None or depart > jusqu_a:
         return 0.0
     valeur = 0.0
     jour = depart
     while jour <= jusqu_a:
-        valeur += (charges_par_jour.get(jour, 0.0) - valeur) / constante_temps
+        valeur += lissage * (charges_par_jour.get(jour, 0.0) - valeur)
         jour += timedelta(days=1)
     return valeur
 
@@ -109,8 +116,8 @@ def construire_etat(
             e, catalogue, params
         )
     depart = min(charges) if charges else None
-    ctl = _ewma(charges, date_reference, params.f("etat.ctl_constante_temps_jours"), depart)
-    atl = _ewma(charges, date_reference, params.f("etat.atl_constante_temps_jours"), depart)
+    ctl = _ewma(charges, date_reference, params.f("etat.ctl_lissage"), depart)
+    atl = _ewma(charges, date_reference, params.f("etat.atl_lissage"), depart)
 
     # --- fenetres glissantes -------------------------------------------------
     def fenetre(jours: int) -> list[Execution]:

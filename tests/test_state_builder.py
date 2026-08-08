@@ -281,3 +281,76 @@ def test_l_etat_ignore_les_executions_d_un_autre_athlete():
         athlete_id="ath-002",
     )
     assert _etat([mienne, autre]).volume_7j == 60.0
+
+
+# ---------------------------------------------------------------------------
+# Lissage : une seance ancienne ne pese pas comme une seance recente
+# ---------------------------------------------------------------------------
+
+
+def _poids_apres(jours: int, champ: str) -> float:
+    """Poids residuel d'une seance unique, `jours` apres son execution."""
+    seance = fx.execution(REF - timedelta(days=jours), duree=60.0)
+    aujourdhui = fx.execution(REF, duree=60.0, exec_id="auj")
+    ancienne = getattr(_etat([seance]), champ)
+    recente = getattr(_etat([aujourdhui]), champ)
+    return ancienne / recente if recente else 0.0
+
+
+def test_le_poids_d_une_seance_decroit_avec_son_anciennete():
+    """C'est tout l'objet d'une moyenne EXPONENTIELLE : une seance vieille de
+    quinze jours ne compte pas comme celle d'hier."""
+    poids = [_poids_apres(j, "ctl") for j in (0, 3, 7, 15, 30)]
+    assert poids == sorted(poids, reverse=True), poids
+    assert poids[0] > poids[-1] * 2
+
+
+def test_le_lissage_suit_la_convention_ewma():
+    """`lambda = 2 / (N + 1)`, et non `1 / N`.
+
+    La distinction n'est pas cosmetique : en `1 / 42`, une seance vieille de
+    quinze jours pese encore 0,70 dans la charge chronique, contre 0,49 ici —
+    la premiere forme decroit environ deux fois trop lentement et surestime la
+    charge accumulee.
+    """
+    params = fx.params()
+    for champ in ("ctl", "atl"):
+        fenetre = params.i(f"etat.{champ}_fenetre_jours")
+        attendu = 2.0 / (fenetre + 1)
+        assert abs(params.f(f"etat.{champ}_lissage") - attendu) < 1e-4, champ
+
+    # Verification empirique du poids a quinze jours, sur la charge chronique.
+    assert abs(_poids_apres(15, "ctl") - (1 - 2 / 43) ** 15) < 0.02
+
+
+def test_l_aigu_oublie_plus_vite_que_le_chronique():
+    """Sept jours contre quarante-deux : c'est ce qui donne un sens au ratio."""
+    assert _poids_apres(7, "atl") < _poids_apres(7, "ctl")
+    assert _poids_apres(15, "atl") < 0.05
+
+
+def test_l_acwr_ne_depend_pas_de_la_calibration_de_la_charge():
+    """ACWR = ATL / CTL. Les deux sont des EWMA de la MEME serie de charge : un
+    facteur d'echelle sur `tss_par_min` se simplifie dans le rapport.
+
+    C'est la seule grandeur de charge exploitable aujourd'hui — `ctl`, `atl` et
+    `tsb` sont faux en niveau tant que les `tss_par_min` sont des placeholders.
+    """
+    import dataclasses
+
+    from cronos.catalogue import Catalogue
+
+    base = fx.catalogue()
+    executions = [
+        fx.execution(REF - timedelta(days=i), duree=50.0 + i, exec_id=f"e{i}")
+        for i in range(1, 30)
+    ]
+    ratios = []
+    for facteur in (0.5, 1.0, 10.0):
+        catalogue = Catalogue(
+            [dataclasses.replace(a, tss_par_min=a.tss_par_min * facteur) for a in base],
+            version=f"x{facteur}",
+        )
+        etat = _etat(executions, catalogue=catalogue)
+        ratios.append(etat.atl / etat.ctl)
+    assert max(ratios) - min(ratios) < 1e-9, ratios
