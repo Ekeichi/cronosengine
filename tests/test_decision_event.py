@@ -7,6 +7,7 @@ retroactivement. Elle doit etre correcte des le premier jour."
 from __future__ import annotations
 
 import json
+from collections import Counter
 from datetime import date, datetime, timezone
 
 import fixtures as fx
@@ -232,3 +233,46 @@ def test_le_journal_se_serialise_en_jsonl():
     lignes = resultat.journal.to_jsonl().splitlines()
     assert len(lignes) == len(resultat.journal.evenements)
     assert all(json.loads(ligne)["niveau"] == "L2" for ligne in lignes)
+
+
+def test_diversification_et_reparation_ne_sont_pas_le_meme_evenement():
+    """Deux causes distinctes de s'ecarter de l'argmax, deux actions distinctes.
+
+    `reparation` : le choix cassait une contrainte de §4 — c'est un CONFLIT
+    entre le score et les regles, et son taux est un signal de calibration.
+    `diversification` : deux creneaux contraints de la meme semaine auraient
+    recu le meme archetype. A l'interieur d'une semaine l'etat ne bouge pas,
+    donc les deux creneaux scorent a l'identique et l'argmax est le meme — il
+    n'y a aucun conflit, seulement une redondance a eviter.
+
+    Les confondre faisait passer un taux de diversification pour un taux de
+    conflit : 21,8 % annonces contre 6,4 % reels.
+    """
+    import re
+
+    resultat = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    actions = Counter(e.action for e in resultat.journal.evenements)
+    assert actions[ActionEvent.DIVERSIFICATION] > 0, "le test ne prouve rien"
+
+    for e in resultat.journal.evenements:
+        if e.action is ActionEvent.DIVERSIFICATION:
+            assert e.raison.startswith("doublon")
+            assert not re.findall(r"R\d\d", e.raison)
+        elif e.action is ActionEvent.REPARATION:
+            # Une reparation cite toujours la regle qu'elle a levee.
+            assert re.findall(r"R\d\d", e.raison), e.raison
+
+
+def test_le_taux_de_conflit_reste_faible_sur_le_profil_de_reference():
+    """Le taux de REPARATION mesure les conflits entre le score et §4. Un taux
+    eleve voudrait dire que le score et les regles se contredisent en
+    permanence — c'est ce chiffre qu'il faut surveiller avant calibration, pas
+    celui des diversifications."""
+    resultat = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    n_reparations = sum(
+        1
+        for e in resultat.journal.evenements
+        if e.action is ActionEvent.REPARATION
+    )
+    taux = n_reparations / len(resultat.plan.seances)
+    assert taux < 0.10, f"{taux:.1%} de conflits score/regles"

@@ -161,7 +161,15 @@ class ActionEvent(str, Enum):
     """
 
     SELECTION = "selection"
+    #: Le choix de l'argmax cassait une contrainte de §4 : on est descendu dans
+    #: le classement. C'est un CONFLIT entre le score et les regles.
     REPARATION = "reparation"
+    #: Deux creneaux contraints de la meme semaine auraient recu le meme
+    #: archetype. Ce n'est pas un conflit : a l'interieur d'une semaine l'etat
+    #: ne bouge pas, donc les deux creneaux scorent a l'identique et l'argmax
+    #: est le meme. On diversifie. Confondre les deux faisait passer un taux de
+    #: reparation pour un taux de conflit — 21,8 % annonces contre 6,4 % reels.
+    DIVERSIFICATION = "diversification"
     MAINTENIR = "maintenir"
     DEGRADER = "degrader"
     REMPLACER = "remplacer"

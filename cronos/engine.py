@@ -40,7 +40,7 @@ from .plan import Budgets, Plan, SeancePrevue, SemainePlan
 from .readiness import CANAL_VIDE, CanalReadiness
 from .state_builder import construire_etat
 from .execution import Execution, JournalExecutions
-from .types import ORDRE_REMPLISSAGE, Mode, SlotType, Statut
+from .types import ORDRE_REMPLISSAGE, ActionEvent, Mode, SlotType, Statut
 from .validator import Violation, valider
 
 #: Horodatage fixe des DecisionEvent de GENERATION. Une horloge reelle casserait
@@ -391,14 +391,20 @@ def _emettre_evenements(
         )
 
         if finale.archetype_id != resultat.seance.archetype_id:
+            raison = deviations.get(
+                slot_id, "reconciliation slot/plan (raison non tracee)"
+            )
             journal.emettre(
                 evenement_reparation(
                     athlete_id=contexte.athlete_id,
                     timestamp=timestamp,
                     origine=origine,
                     seance=finale,
-                    raison=deviations.get(
-                        slot_id, "reconciliation slot/plan (raison non tracee)"
+                    raison=raison,
+                    action=(
+                        ActionEvent.DIVERSIFICATION
+                        if raison.startswith("doublon")
+                        else ActionEvent.REPARATION
                     ),
                     etat=etat,
                     budgets=budget_restant,

@@ -251,8 +251,14 @@ def evenement_reparation(
     budgets: Budgets,
     policy_version: str,
     catalogue_version: str,
+    action: ActionEvent = ActionEvent.REPARATION,
 ) -> DecisionEvent:
-    """Second evenement emis quand la reconciliation slot/plan ecarte l'argmax.
+    """Second evenement emis quand le plan retient autre chose que l'argmax.
+
+    Deux causes distinctes, deux actions distinctes : `reparation` quand le
+    choix cassait une contrainte de §4, `diversification` quand deux creneaux
+    de la meme semaine auraient recu le meme archetype. Les confondre ferait
+    passer un taux de diversification pour un taux de conflit.
 
     L'evenement d'origine n'est PAS amende : on conserve les deux. C'est ce qui
     permet de compter les reparations par regle, donc de reperer la contrainte
@@ -275,7 +281,7 @@ def evenement_reparation(
             version=seance.archetype_version,
             parametres=dict(seance.parametres),
         ),
-        action=ActionEvent.REPARATION,
+        action=action,
         raison=raison,
         mode=origine.mode,
         remplace=origine.decision_id,
