@@ -235,7 +235,7 @@ archetypes:
     slots_compatibles: [qualite]
     phases: [base_2, specifique, affutage]
     distances_cibles: [court, moyen]
-    duree_min: 55
+    duree_min: 50
     duree_max: 100
     terrain: [plat, piste]
     cout_ecc: nul
