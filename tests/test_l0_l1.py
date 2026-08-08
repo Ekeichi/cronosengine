@@ -244,17 +244,33 @@ def test_la_demande_explicite_ouvre_les_sept_jours():
 
 
 def test_le_slot_de_descente_n_est_ouvert_que_si_le_budget_ecc_le_permet():
-    riche = placer_slots(_semaine(), fx.contexte(), fx.budgets(ecc=6), PARAMS)
-    pauvre = placer_slots(_semaine(), fx.contexte(), fx.budgets(ecc=1), PARAMS)
+    """Sur le catalogue synthetique : le catalogue de production est marathon
+    route et n'a plus aucun archetype de descente — le slot ne s'ouvre donc
+    jamais, le mecanisme se desactive tout seul."""
+    relief = fx.catalogue_relief()
+    ctx = fx.contexte_relief()
+    riche = placer_slots(_semaine(), ctx, fx.budgets(ecc=6), PARAMS, relief)
+    pauvre = placer_slots(_semaine(), ctx, fx.budgets(ecc=1), PARAMS, relief)
     assert any(s.type is SlotType.DESCENTE for s in riche)
     assert not any(s.type is SlotType.DESCENTE for s in pauvre)
+
+
+def test_le_slot_de_descente_ne_s_ouvre_pas_sans_archetype_de_descente():
+    """Le catalogue de production n'en contient plus : le mecanisme se coupe de
+    lui-meme, sans code specifique."""
+    slots = placer_slots(
+        _semaine(), fx.contexte_relief(), fx.budgets(ecc=6), PARAMS, fx.catalogue()
+    )
+    assert not any(s.type is SlotType.DESCENTE for s in slots)
 
 
 def test_pas_de_slot_de_descente_sans_terrain_accessible():
     from cronos.types import Terrain
 
-    contexte = fx.contexte(terrain_accessible=frozenset({Terrain.PLAT}))
-    slots = placer_slots(_semaine(), contexte, fx.budgets(ecc=6), PARAMS)
+    contexte = fx.contexte_relief(terrain_accessible=frozenset({Terrain.PLAT}))
+    slots = placer_slots(
+        _semaine(), contexte, fx.budgets(ecc=6), PARAMS, fx.catalogue_relief()
+    )
     assert not any(s.type is SlotType.DESCENTE for s in slots)
 
 

@@ -86,11 +86,18 @@ def test_une_seance_sans_intensite_le_dit_simplement():
 def test_des_series_sans_intensite_sont_nommees_par_leur_intention():
     """Une descente d'habituation est a 100 % de zone 1 mais ce n'est pas du
     renforcement : le rendu doit dire "en descente", pas "de travail de force".
+
+    Teste sur le catalogue synthetique — le catalogue de production est marathon
+    route et ne contient plus ni descente ni renforcement.
     """
-    descente = consigne(_seance("descente_habituation", 70.0, 3), CATALOGUE)
-    renfo = consigne(_seance("renfo_general", 45.0, 3), CATALOGUE)
-    assert "en descente" in descente
-    assert "de travail de force" in renfo
+    relief = fx.catalogue_relief()
+    archetype = relief["t_descente_1"]
+    seance = seance_depuis_archetype(
+        "s1", fx.slot(type_=SlotType.DESCENTE, duree=70.0), archetype, 70.0, 2,
+        {"n_reps": 3.0, "duree_rep": archetype.bornes.duree_rep,
+         "duree_recup": archetype.bornes.duree_recup},
+    )
+    assert "en descente" in consigne(seance, relief)
 
 
 def test_la_description_reprend_les_valeurs_de_la_seance_sans_les_recalculer():
@@ -154,7 +161,7 @@ def _allures(vma: float = 16.0):
 def test_sans_vma_aucune_allure_n_est_prescrite():
     """Meme principe que la readiness absente : on ne fabrique pas une
     precision qu'on n'a pas."""
-    assert allures_de(fx.contexte(), PARAMS) is None
+    assert allures_de(replace(fx.contexte(), vma=None), PARAMS) is None
     seance = _seance("seuil_continu", 75.0, 2)
     assert "km" not in consigne(seance, CATALOGUE, None)
     assert decrire(seance, CATALOGUE, None).allure is None
@@ -169,13 +176,16 @@ def test_une_seance_de_piste_recoit_son_allure():
 def test_une_seance_en_relief_ne_recoit_aucune_allure():
     """Sur 2 min de montee raide, la vitesse depend de la pente et pas de
     l'intensite : prescrire une allure y serait faussement precis."""
-    for archetype_id in (
-        "cote_force_lente", "vo2_cotes_courtes", "descente_technique",
-        "seuil_cote_longue",
-    ):
-        seance = _seance(archetype_id, 70.0, 3)
-        assert "km" not in consigne(seance, CATALOGUE, _allures()), archetype_id
-        assert decrire(seance, CATALOGUE, _allures()).allure is None
+    relief = fx.catalogue_relief()
+    for archetype_id in ("t_cote", "t_descente_1", "t_descente_2"):
+        archetype = relief[archetype_id]
+        seance = seance_depuis_archetype(
+            "s1", fx.slot(type_=SlotType.QUALITE, duree=70.0), archetype, 70.0, 1,
+            {"n_reps": 3.0, "duree_rep": archetype.bornes.duree_rep,
+             "duree_recup": archetype.bornes.duree_recup},
+        )
+        assert "km" not in consigne(seance, relief, _allures()), archetype_id
+        assert decrire(seance, relief, _allures()).allure is None
 
 
 def test_un_terrain_vide_ne_vaut_pas_terrain_plat():

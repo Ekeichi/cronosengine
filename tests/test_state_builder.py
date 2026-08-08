@@ -14,10 +14,10 @@ from cronos.types import Intention, Statut, Zone
 REF = fx.LUNDI + timedelta(days=30)
 
 
-def _etat(executions, jour=REF):
+def _etat(executions, jour=REF, catalogue=None):
     return construire_etat(
         journal=fx.journal(executions),
-        catalogue=fx.catalogue(),
+        catalogue=catalogue or fx.catalogue(),
         date_reference=jour,
         athlete_id="ath-001",
     )
@@ -137,13 +137,16 @@ def test_l_adherence_n_est_pas_interpretable_sur_une_fenetre_quasi_vide():
 
 
 def test_jours_depuis_ecc_pointe_la_derniere_seance_a_cout_eleve():
+    """Sur le catalogue synthetique : le catalogue de production est marathon
+    route, plus aucun archetype n'y porte de cout excentrique."""
+    relief = fx.catalogue_relief()
     executions = [
-        # descente_technique : cout_ecc eleve (4 points)
-        fx.execution(REF - timedelta(days=6), "descente_technique", exec_id="e1"),
-        # ef_moyenne : cout_ecc nul, ne doit pas remettre le compteur a zero
-        fx.execution(REF - timedelta(days=1), "ef_moyenne", exec_id="e2"),
+        # t_descente_2 : cout_ecc eleve (4 points)
+        fx.execution(REF - timedelta(days=6), "t_descente_2", exec_id="e1"),
+        # t_facile : cout_ecc nul, ne doit pas remettre le compteur a zero
+        fx.execution(REF - timedelta(days=1), "t_facile", exec_id="e2"),
     ]
-    assert _etat(executions).jours_depuis_ecc == 6
+    assert _etat(executions, catalogue=relief).jours_depuis_ecc == 6
 
 
 def test_jours_depuis_ecc_sans_historique_est_une_sentinelle_haute():
@@ -152,11 +155,12 @@ def test_jours_depuis_ecc_sans_historique_est_une_sentinelle_haute():
 
 
 def test_charge_ecc_7j_somme_les_couts_de_la_fenetre():
+    relief = fx.catalogue_relief()
     executions = [
-        fx.execution(REF - timedelta(days=2), "descente_technique", exec_id="e1"),
-        fx.execution(REF - timedelta(days=1), "descente_habituation", exec_id="e2"),
+        fx.execution(REF - timedelta(days=2), "t_descente_2", exec_id="e1"),
+        fx.execution(REF - timedelta(days=1), "t_descente_1", exec_id="e2"),
     ]
-    assert _etat(executions).charge_ecc_7j == 4 + 2
+    assert _etat(executions, catalogue=relief).charge_ecc_7j == 4 + 2
 
 
 def test_srpe_ratio_vaut_1_quand_le_rpe_n_est_pas_declare():

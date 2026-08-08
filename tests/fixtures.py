@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from pathlib import Path
 
 from cronos.catalogue import Catalogue, charger_catalogue
 from cronos.contexte import Contexte, Descente, Montee, Objectif, ProfilObjectif
@@ -28,23 +29,135 @@ def catalogue() -> Catalogue:
     return charger_catalogue()
 
 
+#: Catalogue SYNTHETIQUE, uniquement pour les tests.
+#:
+#: Le catalogue de production est marathon route : plus aucun archetype n'a de
+#: cout excentrique, d'intention de descente ni de terrain en relief. Les
+#: mecanismes correspondants existent toujours dans le moteur — budget
+#: excentrique, delai de recuperation, slot dedie, chaine de progression — et ne
+#: doivent pas devenir du code mort non teste. Ils sont donc exerces ici, sur un
+#: catalogue fabrique pour l'occasion.
+#:
+#: C'est aussi ce qui rend le retour du trail bon marche : les mecanismes sont
+#: vivants, il ne manquerait que les archetypes.
+_RELIEF = """
+version: "test"
+archetypes:
+  - id: t_facile
+    version: "1"
+    libelle: "Endurance test"
+    famille: endurance
+    intention: aerobie_base
+    slots_compatibles: [facile]
+    phases: [base_1, base_2, specifique, affutage]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 30
+    duree_max: 90
+    terrain: []
+    cout_ecc: nul
+    delai_ecc: 0
+    rpe_attendu: 3
+    tss_par_min: 0.5
+    distribution_zones: {1: 1.0}
+  - id: t_cote
+    version: "1"
+    libelle: "Cote test"
+    famille: cote
+    intention: force_specifique
+    slots_compatibles: [qualite]
+    phases: [base_1, base_2, specifique]
+    distances_cibles: [moyen, long, ultra]
+    duree_min: 45
+    duree_max: 90
+    terrain: [montee]
+    cout_ecc: faible
+    delai_ecc: 0
+    rpe_attendu: 6
+    tss_par_min: 0.9
+    distribution_zones: {1: 0.6, 2: 0.4}
+    d_plus_par_min: 10
+    d_moins_par_min: 10
+    profil: {plus_longue_montee: 400, plus_longue_descente: 400, pente_descente_pct: 12}
+    bornes: {n_reps_min: 4, n_reps_max: 10, duree_rep: 2, duree_recup: 3}
+    chaine: cote
+    rang_chaine: 0
+  - id: t_descente_1
+    version: "1"
+    libelle: "Descente d'habituation test"
+    famille: descente
+    intention: descente
+    slots_compatibles: [descente]
+    phases: [base_1, base_2, specifique]
+    distances_cibles: [court, moyen, long, ultra]
+    duree_min: 40
+    duree_max: 80
+    terrain: [descente_longue]
+    cout_ecc: modere
+    delai_ecc: 2
+    rpe_attendu: 5
+    tss_par_min: 0.65
+    distribution_zones: {1: 1.0}
+    d_plus_par_min: 8
+    d_moins_par_min: 8
+    profil: {plus_longue_montee: 250, plus_longue_descente: 250, pente_descente_pct: 8}
+    bornes: {n_reps_min: 2, n_reps_max: 5, duree_rep: 6, duree_recup: 8}
+    chaine: descente
+    rang_chaine: 0
+  - id: t_descente_2
+    version: "1"
+    libelle: "Descente technique test"
+    famille: descente
+    intention: descente
+    slots_compatibles: [descente]
+    phases: [base_2, specifique]
+    distances_cibles: [moyen, long, ultra]
+    duree_min: 50
+    duree_max: 90
+    terrain: [descente_longue, technique]
+    cout_ecc: eleve
+    delai_ecc: 3
+    rpe_attendu: 6
+    tss_par_min: 0.75
+    distribution_zones: {1: 0.85, 2: 0.15}
+    d_plus_par_min: 9
+    d_moins_par_min: 9
+    profil: {plus_longue_montee: 800, plus_longue_descente: 800, pente_descente_pct: 15,
+             pct_distance_pente_sup_20: 0.2, technicite: 4}
+    bornes: {n_reps_min: 3, n_reps_max: 6, duree_rep: 7, duree_recup: 9}
+    prerequis: {a_deja_fait: {t_descente_1: 3}, volume_7j_min: 260}
+    chaine: descente
+    rang_chaine: 1
+    predecesseur: t_descente_1
+"""
+
+
+def catalogue_relief() -> Catalogue:
+    """Catalogue de test portant du relief. Voir `_RELIEF`."""
+    import tempfile
+
+    chemin = Path(tempfile.gettempdir()) / "cronos_test_relief.yaml"
+    chemin.write_text(_RELIEF, encoding="utf-8")
+    return charger_catalogue(chemin)
+
+
 def params() -> Params:
     return params_defaut()
 
 
 def objectif(jour: date = COURSE) -> Objectif:
+    """Marathon route. Le catalogue de production est marathon seulement."""
     return Objectif(
         date=jour,
-        distance_km=65.0,
-        d_plus=3800.0,
-        technicite=4,
+        distance_km=42.195,
+        d_plus=140.0,
+        technicite=1,
         profil=ProfilObjectif(
-            source=SourceProfil.GPX,
-            d_moins=3800.0,
-            plus_longue_montee=Montee(d_plus=900.0),
-            plus_longue_descente=Descente(d_moins=850.0, pente_moyenne_pct=14.0),
-            pct_distance_pente_sup_20=0.22,
-            temps_estime=600.0,
+            source=SourceProfil.ESTIME,
+            d_moins=140.0,
+            plus_longue_montee=Montee(d_plus=35.0),
+            plus_longue_descente=Descente(d_moins=35.0, pente_moyenne_pct=1.5),
+            pct_distance_pente_sup_20=0.0,
+            temps_estime=190.0,
         ),
     )
 
@@ -68,21 +181,39 @@ def contexte(**surcharges) -> Contexte:
             Jour.DIMANCHE: 120.0,
         },
         jour_sortie_longue=Jour.SAMEDI,
-        terrain_accessible=frozenset(
-            {
-                Terrain.PLAT,
-                Terrain.MONTEE,
-                Terrain.DESCENTE_LONGUE,
-                Terrain.TECHNIQUE,
-                Terrain.PISTE,
-            }
-        ),
-        d_plus_accessible=900.0,
+        terrain_accessible=frozenset({Terrain.PLAT, Terrain.PISTE}),
         anciennete_course=5.0,
         volume_actuel_hebdo=420.0,
+        vma=17.0,
     )
     base.update(surcharges)
     return Contexte(**base)
+
+
+def contexte_relief(**surcharges) -> Contexte:
+    """Contexte montagne, pendant de `catalogue_relief`.
+
+    Le contexte de reference est un marathon route : les tests qui exercent les
+    mecanismes de relief ont besoin d'un athlete qui y a acces.
+    """
+    base = dict(
+        objectif=Objectif(
+            date=COURSE, distance_km=65.0, d_plus=3800.0, technicite=4,
+            profil=ProfilObjectif(
+                source=SourceProfil.GPX, d_moins=3800.0,
+                plus_longue_montee=Montee(d_plus=900.0),
+                plus_longue_descente=Descente(d_moins=850.0, pente_moyenne_pct=14.0),
+                pct_distance_pente_sup_20=0.22, temps_estime=600.0,
+            ),
+        ),
+        terrain_accessible=frozenset(
+            {Terrain.PLAT, Terrain.PISTE, Terrain.MONTEE,
+             Terrain.DESCENTE_LONGUE, Terrain.TECHNIQUE}
+        ),
+        d_plus_accessible=900.0,
+    )
+    base.update(surcharges)
+    return contexte(**base)
 
 
 def etat(

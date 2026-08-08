@@ -1,6 +1,12 @@
 # CRONOS
 
-Moteur de génération et de pilotage de plans d'entraînement trail.
+Moteur de génération et de pilotage de plans d'entraînement **marathon route**.
+
+> La spécification définit CRONOS comme le moteur *trail* de PeakFlow. Le
+> périmètre a été ramené au marathon route : le catalogue ne contient plus
+> d'archétype de côte, de descente ni de renforcement. L'architecture, elle, est
+> inchangée — le relief revient par le YAML, pas par le code. Voir
+> `HYPOTHESES.md` (H-09).
 
 CRONOS répond à une question : *quelle séance, aujourd'hui, pour cet athlète ?*
 Et il y répond de façon reproductible, traçable, et sans jamais improviser.
@@ -222,7 +228,7 @@ corrigés jusqu'ici.
 | `HYPOTHESES.md` | **ce que la spec ne dit pas, et ce qui a été décidé à sa place** |
 | `inputs.yaml` | registre des inputs, groupe par groupe |
 | `params.yaml` | toute valeur chiffrée, nommée — aucune constante en dur |
-| `catalogue/archetypes.yaml` | le catalogue de séances (25 archétypes, trail + route) |
+| `catalogue/archetypes.yaml` | le catalogue de séances (12 archétypes, marathon route) |
 
 | Module | Rôle | Spec |
 |---|---|---|

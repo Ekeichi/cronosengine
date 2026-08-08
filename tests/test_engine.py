@@ -124,22 +124,22 @@ def test_la_specificite_monte_de_phase_en_phase():
     assert valeurs[0] < valeurs[1] < valeurs[2]
 
 
-def test_l_affutage_reduit_le_denivele():
-    """On ne charge pas le denivele avant une course.
+def test_l_affutage_reduit_l_intensite():
+    """On ne charge pas avant une course.
 
-    Volontairement pas de test de monotonie du D+ par minute d'une phase a
-    l'autre : c'etait un proxy trompeur. Les seances de cote de la base 1 sont
-    tres denses en D+ sans etre specifiques de la course. Le terme de
-    specificite, lui, est monotone — c'est le test au-dessus, et c'est ce que
-    §3.4 impose reellement.
+    Mesure sur l'intensite et non sur le denivele : le catalogue est marathon
+    route, tous les archetypes y sont a denivele nul.
     """
     resultat = _plan()
 
-    def d_plus_par_min(phase) -> float:
+    def part_intense(phase) -> float:
         seances = _seances_de(resultat, phase)
-        return sum(s.d_plus for s in seances) / sum(s.duree for s in seances)
+        hors_z1 = sum(
+            s.duree - s.temps_par_zone.get(Zone.Z1, 0.0) for s in seances
+        )
+        return hors_z1 / sum(s.duree for s in seances)
 
-    assert d_plus_par_min(Phase.AFFUTAGE) < d_plus_par_min(Phase.SPECIFIQUE)
+    assert part_intense(Phase.AFFUTAGE) < part_intense(Phase.SPECIFIQUE)
 
 
 def test_le_travail_intense_ne_se_repete_pas_dans_la_semaine():
@@ -273,25 +273,25 @@ def _debutant():
     )
 
 
-def test_un_prerequis_non_derivable_bloque_definitivement():
-    """`anciennete_course` vient du contexte et n'evolue pas pendant le plan :
-    un archetype qui l'exige reste inaccessible, quel que soit son score."""
+def test_un_prerequis_de_volume_bloque_un_athlete_a_faible_volume():
+    """Les prerequis du catalogue sont des filtres durs : un athlete a faible
+    volume ne recoit pas les seances qui en exigent, quel que soit leur score."""
     resultat = generer_plan(_debutant(), CATALOGUE, fx.LUNDI, params=PARAMS)
     ids = {s.archetype_id for s in resultat.plan.seances}
-    assert CATALOGUE["sl_rando_course"].prerequis.anciennete_min > 0.5
-    assert "sl_rando_course" not in ids
+    exigeant = max(CATALOGUE, key=lambda a: a.prerequis.volume_7j_min)
+    assert exigeant.prerequis.volume_7j_min >= 300
+    assert exigeant.id not in ids
 
 
 def test_les_chaines_de_progression_sont_respectees_dans_l_ordre():
-    """Un debutant peut atteindre la descente rapide en 28 semaines, mais jamais
-    avant d'avoir valide l'habituation puis la technique (§3.4)."""
-    resultat = generer_plan(_debutant(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    """Un archetype n'apparait jamais avant son predecesseur (§3.4)."""
+    resultat = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
     premiere = {}
     for seance in sorted(resultat.plan.seances, key=lambda s: s.date):
         premiere.setdefault(seance.archetype_id, seance.date)
-    chaine = ["descente_habituation", "descente_technique", "descente_rapide"]
-    vues = [(a, premiere[a]) for a in chaine if a in premiere]
-    assert [d for _, d in vues] == sorted(d for _, d in vues)
+    chaine = ["fartlek_leger", "seuil_continu", "seuil_long_plat"]
+    vues = [premiere[a] for a in chaine if a in premiere]
+    assert vues == sorted(vues)
 
 
 #: Profils de generation couverts. Le premier est le profil de reference.
@@ -517,14 +517,6 @@ def test_le_temps_intense_suit_les_repetitions():
     assert court[Zone.Z1] > long[Zone.Z1]
     for repartition in (court, long):
         assert abs(sum(repartition.values()) - 75.0) < 1e-9
-
-
-def test_les_series_de_renforcement_ne_sont_pas_de_l_intensite():
-    """`renfo_general` a des repetitions mais aucune zone hors Z1 : ses series
-    sont du travail de force, pas de l'intensite cardiaque."""
-    archetype = CATALOGUE["renfo_general"]
-    assert archetype.est_intervalle
-    assert archetype.temps_par_zone(45.0, n_reps=4) == {Zone.Z1: 45.0}
 
 
 def test_une_seance_continue_garde_ses_fractions_declarees():

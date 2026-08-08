@@ -320,11 +320,11 @@ def test_r10_la_descente_est_un_slot_dedie():
     semaine = fx.semaine_nominale()
     seances = list(semaine.seances)
     seances[1] = replace(
-        seances[1], archetype_id="descente_habituation", slot_type=SlotType.FACILE
+        seances[1], archetype_id="t_descente_1", slot_type=SlotType.FACILE
     )
     plan = _plan([semaine.avec_seances(tuple(seances))])
     trouvees = regles(
-        valider(plan, contexte=fx.contexte(), catalogue=fx.catalogue())
+        valider(plan, contexte=fx.contexte(), catalogue=fx.catalogue_relief())
     )
     assert Regle.DESCENTE_SLOT_DEDIE in trouvees
 
@@ -333,11 +333,11 @@ def test_r10_le_meme_archetype_dans_son_slot_dedie_passe():
     semaine = fx.semaine_nominale()
     seances = list(semaine.seances)
     seances[1] = replace(
-        seances[1], archetype_id="descente_habituation", slot_type=SlotType.DESCENTE
+        seances[1], archetype_id="t_descente_1", slot_type=SlotType.DESCENTE
     )
     plan = _plan([semaine.avec_seances(tuple(seances))])
     trouvees = regles(
-        valider(plan, contexte=fx.contexte(), catalogue=fx.catalogue())
+        valider(plan, contexte=fx.contexte(), catalogue=fx.catalogue_relief())
     )
     assert Regle.DESCENTE_SLOT_DEDIE not in trouvees
 

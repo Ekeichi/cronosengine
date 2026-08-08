@@ -136,11 +136,15 @@ def emettre_budgets(
 
     duree = max(0.0, volume_reference * (1.0 + variation))
 
+    n_qualite_phase = int(params.d("budgets_l1.n_qualite_par_phase")[phase])
     if semaine.est_decharge:
-        n_qualite = params.i("budgets_l1.n_qualite_decharge")
+        # Jamais PLUS de qualite qu'une semaine de charge de la meme phase : en
+        # base 1 le nominal est de une seance, et la decharge en recevait deux.
+        # Une decharge maintient partiellement l'intensite, elle ne l'augmente pas.
+        n_qualite = min(params.i("budgets_l1.n_qualite_decharge"), n_qualite_phase)
         ecc = params.i("budgets_l1.ecc_decharge")
     else:
-        n_qualite = int(params.d("budgets_l1.n_qualite_par_phase")[phase])
+        n_qualite = n_qualite_phase
         ecc = int(params.d("budgets_l1.ecc_par_phase")[phase])
 
     d_plus_par_min = float(params.d("budgets_l1.d_plus_par_min_par_phase")[phase])

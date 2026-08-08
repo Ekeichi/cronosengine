@@ -324,6 +324,57 @@ plat n'existait**. Les seules disponibles à cette phase étaient des côtes.
 
 ---
 
+## H-09 — Périmètre ramené au marathon route *(décision produit)*
+
+Décision d'Antoine, 8 août 2026 : « il faut passer le modèle sur marathon
+seulement, le trail va perturber la suite. »
+
+**La spec contredit ce choix** — elle définit CRONOS comme le générateur *trail*
+de PeakFlow. C'est signalé, et le choix reste celui du produit.
+
+Treize archétypes retirés : les trois de côte, les trois de descente, les deux
+sorties longues à dénivelé, la technique de sentier, le seuil en côte, le VO2 en
+côte, et **les deux de renforcement** — ceux-là parce qu'ils occupaient un
+créneau *facile* et entraient en concurrence avec de l'endurance. Du
+renforcement n'est pas une séance de course, il n'a rien à faire dans le même
+slot.
+
+Il reste douze archétypes, tous sur plat ou piste.
+
+**Ce qui n'a pas été touché : le moteur.** Aucune ligne de politique n'a changé.
+Les mécanismes de relief deviennent simplement dormants, et se coupent d'eux-mêmes :
+
+| mécanisme | état |
+|---|---|
+| budget excentrique | tous les archétypes sont à coût nul — le budget ne contraint plus rien |
+| délai de récupération excentrique | jamais atteint |
+| slot de descente | `placer_slots` ne l'ouvre pas : aucun archétype compatible |
+| R10, R11 | ne se déclenchent jamais : aucune intention `descente` |
+| chaîne de progression descente | disparue avec ses archétypes |
+
+**Ces mécanismes restent testés**, sur un catalogue synthétique défini dans
+`tests/fixtures.py` (`catalogue_relief`). Deux raisons : du code non testé est du
+code mort qui pourrit, et le retour du trail devient bon marché — il ne
+manquerait que les archétypes.
+
+**Deux bugs trouvés en faisant le tri :**
+
+- Une semaine de décharge en base 1 recevait **deux** créneaux de qualité alors
+  qu'une semaine de charge n'en a qu'un. `n_qualite_decharge` était appliqué sans
+  être borné par le nominal de la phase. Une décharge maintient partiellement
+  l'intensité, elle ne l'augmente pas.
+- `seuil_continu` exigeait 55 min minimum, alors que 2 × 8 min de travail tiennent
+  en 48. Sur un créneau de décharge, plus aucune séance de qualité ne rentrait.
+
+Après correction, sur le profil de référence : **0 violation, 6 replis sur 136**,
+aucun archétype servi deux fois dans la même semaine.
+
+Les profils contraints restent chers en replis — 25 % à faible volume, 34 % sur
+trois jours par semaine. C'est le signal attendu : douze archétypes couvrent mal
+les créneaux courts.
+
+---
+
 ## Ce qui reste faux et le restera jusqu'à calibration
 
 - **`tss_par_min`** : placeholders (§8). Le budget de charge est faux, donc `ctl`,

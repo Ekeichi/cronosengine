@@ -27,6 +27,9 @@ from cronos.types import Famille, Phase, SlotType, Terrain
 
 PARAMS = fx.params()
 CATALOGUE = fx.catalogue()
+#: Catalogue synthetique portant du relief : le catalogue de production est
+#: marathon route, mais les mecanismes doivent rester testes. Voir fixtures.py.
+RELIEF = fx.catalogue_relief()
 
 
 def _filtrer(**surcharges):
@@ -74,10 +77,10 @@ def test_filtre_phase_incompatible():
 def test_filtre_distance_cible():
     court = fx.contexte(objectif=replace(fx.objectif(), distance_km=12.0))
     _, rejets = _filtrer(
-        contexte=court, slot=fx.slot(type_=SlotType.SORTIE_LONGUE, duree=300.0)
+        catalogue=RELIEF, contexte=court, slot=fx.slot(type_=SlotType.QUALITE)
     )
-    # sl_denivele ne cible pas le format court.
-    assert _raisons(rejets)["sl_denivele"] == Raison.DISTANCE
+    # t_cote ne cible pas le format court.
+    assert _raisons(rejets)["t_cote"] == Raison.DISTANCE
 
 
 def test_filtre_duree_du_slot():
@@ -87,8 +90,10 @@ def test_filtre_duree_du_slot():
 
 def test_filtre_terrain_inaccessible():
     plat = fx.contexte(terrain_accessible=frozenset({Terrain.PLAT}))
-    _, rejets = _filtrer(contexte=plat, slot=fx.slot(type_=SlotType.QUALITE))
-    assert _raisons(rejets)["vo2_cotes_courtes"] == Raison.TERRAIN
+    _, rejets = _filtrer(
+        catalogue=RELIEF, contexte=plat, slot=fx.slot(type_=SlotType.QUALITE)
+    )
+    assert _raisons(rejets)["t_cote"] == Raison.TERRAIN
 
 
 def test_filtre_prerequis_de_volume():
@@ -112,56 +117,66 @@ def test_le_profil_declare_remplace_l_etat_au_demarrage_a_froid():
 
 
 def test_filtre_prerequis_a_deja_fait():
-    _, rejets = _filtrer(slot=fx.slot(type_=SlotType.DESCENTE, duree=90.0))
-    assert _raisons(rejets)["descente_technique"] == Raison.PREREQ_ACQUIS
+    _, rejets = _filtrer(
+        catalogue=RELIEF, contexte=fx.contexte_relief(),
+        slot=fx.slot(type_=SlotType.DESCENTE, duree=90.0)
+    )
+    assert _raisons(rejets)["t_descente_2"] == Raison.PREREQ_ACQUIS
 
 
 def test_le_prerequis_a_deja_fait_s_ouvre_une_fois_acquis():
-    etat = fx.etat(acquis={"descente_habituation": 3})
+    etat = fx.etat(acquis={"t_descente_1": 3})
     candidats, _ = _filtrer(
+        catalogue=RELIEF, contexte=fx.contexte_relief(),
         slot=fx.slot(type_=SlotType.DESCENTE, duree=90.0), etat=etat
     )
-    assert "descente_technique" in {a.id for a in candidats}
+    assert "t_descente_2" in {a.id for a in candidats}
 
 
 def test_filtre_budget_ecc():
     _, rejets = _filtrer(
+        catalogue=RELIEF,
+        contexte=fx.contexte_relief(),
         slot=fx.slot(type_=SlotType.DESCENTE, duree=90.0),
         budget=fx.budgets(ecc=1),
-        etat=fx.etat(acquis={"descente_habituation": 3}),
+        etat=fx.etat(acquis={"t_descente_1": 3}),
     )
-    assert _raisons(rejets)["descente_technique"] == Raison.BUDGET_ECC
+    assert _raisons(rejets)["t_descente_2"] == Raison.BUDGET_ECC
 
 
 def test_filtre_delai_ecc():
     _, rejets = _filtrer(
-        slot=fx.slot(type_=SlotType.DESCENTE, duree=90.0),
-        etat=fx.etat(acquis={"descente_habituation": 3}, jours_depuis_ecc=1),
+        catalogue=RELIEF,
+        contexte=fx.contexte_relief(),
+        slot=fx.slot(type_=SlotType.DESCENTE, duree=90.0, jour=fx.LUNDI),
+        etat=fx.etat(acquis={"t_descente_1": 3}, jours_depuis_ecc=1),
     )
-    assert _raisons(rejets)["descente_technique"] == Raison.DELAI_ECC
+    assert _raisons(rejets)["t_descente_2"] == Raison.DELAI_ECC
 
 
 def test_filtre_contre_indication_est_dur():
     """§3.5 : `contre_indications` est un filtre dur, pas un terme de score."""
-    contexte = fx.contexte(contre_indications=frozenset({Famille.DESCENTE}))
+    contexte = fx.contexte_relief(contre_indications=frozenset({Famille.DESCENTE}))
     _, rejets = _filtrer(
+        catalogue=RELIEF,
         contexte=contexte,
         slot=fx.slot(type_=SlotType.DESCENTE, duree=90.0),
-        etat=fx.etat(acquis={"descente_habituation": 3}),
+        etat=fx.etat(acquis={"t_descente_1": 3}),
     )
-    assert _raisons(rejets)["descente_technique"] == Raison.CONTRE_INDICATION
+    assert _raisons(rejets)["t_descente_2"] == Raison.CONTRE_INDICATION
 
 
 def test_filtre_blessure_en_cours_est_dur():
-    contexte = fx.contexte(
+    contexte = fx.contexte_relief(
         blessures_en_cours=(Blessure(zone="quadriceps", depuis=fx.LUNDI),)
     )
     _, rejets = _filtrer(
+        catalogue=RELIEF,
         contexte=contexte,
         slot=fx.slot(type_=SlotType.DESCENTE, duree=90.0),
-        etat=fx.etat(acquis={"descente_habituation": 3}),
+        etat=fx.etat(acquis={"t_descente_1": 3}),
     )
-    assert _raisons(rejets)["descente_technique"] == Raison.BLESSURE
+    assert _raisons(rejets)["t_descente_2"] == Raison.BLESSURE
 
 
 def test_preferences_et_ambition_ne_sont_pas_des_filtres():
@@ -247,8 +262,8 @@ def test_besoin_est_l_ecart_a_la_cible_de_phase():
 def test_specificite_croit_avec_la_phase():
     """§3.4 : "quasi nul en base, dominant en specifique". Seule ponderation
     variable dans le temps."""
-    archetype = CATALOGUE["sl_denivele"]
-    contexte = fx.contexte()
+    archetype = RELIEF["t_descente_2"]
+    contexte = fx.contexte_relief()
     valeurs = [
         terme_specificite(archetype, contexte, phase, PARAMS)
         for phase in (Phase.BASE_1, Phase.BASE_2, Phase.SPECIFIQUE)
@@ -258,8 +273,8 @@ def test_specificite_croit_avec_la_phase():
 
 def test_specificite_recompense_la_proximite_au_profil_de_course():
     """L'objectif de fixtures : 900 m de montee, 850 m de descente a 14 %."""
-    contexte = fx.contexte()
-    proche = terme_specificite(CATALOGUE["sl_denivele"], contexte, Phase.SPECIFIQUE, PARAMS)
+    contexte = fx.contexte_relief()
+    proche = terme_specificite(RELIEF["t_descente_2"], contexte, Phase.SPECIFIQUE, PARAMS)
     loin = terme_specificite(CATALOGUE["seuil_continu"], contexte, Phase.SPECIFIQUE, PARAMS)
     assert proche > loin
 
@@ -286,17 +301,17 @@ def test_fraicheur_croit_avec_le_temps_ecoule():
 
 def test_progression_recompense_le_successeur_d_un_archetype_maitrise():
     """§3.4 : chaine habituation -> technique -> rapide."""
-    technique = CATALOGUE["descente_technique"]
+    technique = RELIEF["t_descente_2"]
     novice = fx.etat()
-    maitre = fx.etat(acquis={"descente_habituation": 3})
+    maitre = fx.etat(acquis={"t_descente_1": 3})
     assert terme_progression(technique, novice, PARAMS) == 0.0
     assert terme_progression(technique, maitre, PARAMS) > 0.0
 
 
 def test_progression_amorce_la_chaine_puis_s_efface():
-    habituation = CATALOGUE["descente_habituation"]
+    habituation = RELIEF["t_descente_1"]
     assert terme_progression(habituation, fx.etat(), PARAMS) > 0.0
-    rodé = fx.etat(acquis={"descente_habituation": 5})
+    rodé = fx.etat(acquis={"t_descente_1": 5})
     assert terme_progression(habituation, rodé, PARAMS) == 0.0
 
 
@@ -340,11 +355,11 @@ def test_tie_break_depend_de_l_athlete_et_de_la_semaine():
 
 
 def test_n_reps_interpole_entre_les_bornes_de_l_archetype():
-    archetype = CATALOGUE["vo2_cotes_courtes"]  # 6 a 12 reps
+    archetype = CATALOGUE["vo2_intervalles"]  # 8 a 16 reps
     slot = fx.slot(type_=SlotType.QUALITE, duree=75.0)
 
     debutant = fx.etat(ctl=0.0)
-    expert = fx.etat(ctl=100.0, acquis={"vo2_cotes_courtes": 10})
+    expert = fx.etat(ctl=100.0, acquis={"vo2_intervalles": 10})
 
     _, p_debutant = parametrer(archetype, slot, debutant, fx.budgets(), PARAMS)
     _, p_expert = parametrer(archetype, slot, expert, fx.budgets(), PARAMS)
