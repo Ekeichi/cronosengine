@@ -462,6 +462,30 @@ def _eviter_doublon(
     return resultat.seance
 
 
+def _slots_mis_en_cause(
+    violations, seances: dict[str, SeancePrevue]
+) -> dict[str, float]:
+    """slot_id -> gravite du depassement le plus grave qui le met en cause.
+
+    Sans le champ `seance_ids` et l'amplitude portes par la violation, il n'y
+    aurait rien a viser : la reparation ne saurait que compter des violations et
+    devrait tout essayer.
+    """
+    par_seance = {s.seance_prevue_id: cle for cle, s in seances.items()}
+    vises: dict[str, float] = {}
+    for v in violations:
+        # `depassement` est l'ecart rapporte a la limite : comparable d'une
+        # regle a l'autre, contrairement a l'ecart brut qui melange des minutes,
+        # des heures et des parts.
+        gravite = v.depassement if v.depassement is not None else 0.0
+        for seance_id in v.seance_ids:
+            slot_id = par_seance.get(seance_id)
+            if slot_id is not None:
+                # On retient la PIRE infraction qui met ce creneau en cause.
+                vises[slot_id] = max(vises.get(slot_id, 0.0), gravite)
+    return vises
+
+
 def _budget_disponible(
     budgets: Budgets, seances: dict[str, SeancePrevue], sauf: str
 ) -> Budgets:
@@ -508,7 +532,7 @@ def _reparer_semaine(
     connus = frozenset(etat.a_deja_fait)
     deviations = deviations if deviations is not None else {}
 
-    def compter(candidates: dict[str, SeancePrevue]) -> tuple[int, set[str]]:
+    def diagnostiquer(candidates: dict[str, SeancePrevue]):
         violations = (
             valider(
                 _plan_partiel(
@@ -522,18 +546,20 @@ def _reparer_semaine(
                 params=params,
             )
         )
-        return len(violations), {v.regle for v in violations}
+        return violations
 
-    courant, regles_courantes = compter(seances)
+    def compter(candidates):
+        v = diagnostiquer(candidates)
+        return len(v), {x.regle for x in v}, v
+
+    courant, regles_courantes, violations = compter(seances)
     passes_max = params.i("generation.passes_de_reparation")
-    for _ in range(passes_max):
-        if courant == 0:
-            break
+
+    def tenter(candidats_slots) -> bool:
+        """Essaie d'ameliorer en ne touchant qu'aux creneaux donnes."""
+        nonlocal seances, courant, regles_courantes, violations
         ameliore = False
-        # Ordre d'exploration deterministe : `slots` est deja trie (ordre de
-        # remplissage, puis date, puis slot_id) et `classement` est trie par
-        # score puis tie-break. INV-10 en depend.
-        for slot in slots:
+        for slot in candidats_slots:
             resultat = resultats[slot.slot_id]
             if resultat.fallback:
                 continue  # rien a echanger : le filtre n'a laisse aucun candidat
@@ -559,20 +585,43 @@ def _reparer_semaine(
                 ):
                     continue  # ne pas reintroduire un doublon deja evite
                 essai_seances = {**seances, slot.slot_id: essai}
-                n, regles = compter(essai_seances)
+                n, regles, v = compter(essai_seances)
                 if n < courant:
                     levees = sorted(regles_courantes - regles)
                     deviations[slot.slot_id] = (
                         "reconciliation slot/plan : "
-                        + (", ".join(levees) if levees else "reduction du nombre de violations")
+                        + (", ".join(levees) if levees
+                           else "reduction du nombre de violations")
                         + f" (argmax {seances[slot.slot_id].archetype_id}"
                         f" -> {essai.archetype_id})"
                     )
                     seances, courant, regles_courantes = essai_seances, n, regles
+                    violations = v
                     ameliore = True
                     break
-        if not ameliore:
+        return ameliore
+
+    for _ in range(passes_max):
+        if courant == 0:
             break
+        # Le validateur ne dit pas seulement QUE la semaine est fautive : il
+        # nomme les seances en cause et chiffre le depassement. On essaie donc
+        # d'abord celles-la, de la plus grosse infraction a la plus petite.
+        vises = _slots_mis_en_cause(violations, seances)
+        ordonnes = sorted(
+            (s for s in slots if s.slot_id in vises),
+            key=lambda s: (-vises[s.slot_id], s.slot_id),  # le pire d'abord
+        )
+        # Le balayage reste en second rideau, et seulement si le tir cible a
+        # echoue : certaines regles portent sur la semaine entiere sans designer
+        # de seance, et une correction peut passer par un creneau que le
+        # validateur n'a pas montre du doigt.
+        if tenter(ordonnes):
+            continue
+        restants = [s for s in slots if s.slot_id not in vises]
+        if not tenter(restants):
+            break
+
     return seances
 
 

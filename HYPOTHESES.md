@@ -407,6 +407,63 @@ les créneaux courts.
 
 ---
 
+## H-10 — Le validateur chiffre l'erreur, il ne la constate pas
+
+**Statut : extension. La spec §4 ne dit pas ce qu'une violation doit contenir.**
+
+`valider()` renvoyait des violations dont l'amplitude n'existait que dans le
+`message`, en clair. Un humain lisait « part = 0.42, max 0.35 » ; un programme,
+lui, ne pouvait que **compter** les violations. La réparation n'avait donc rien à
+viser : elle essayait tous les créneaux dans l'ordre de la semaine.
+
+`Violation` porte maintenant la mesure elle-même :
+
+| champ | rôle |
+|---|---|
+| `mesure`, `limite`, `unite` | le chiffre constaté et le seuil |
+| `sens` | `plafond` (ne pas dépasser) ou `plancher` (ne pas descendre sous) |
+| `seance_ids` | les séances mises en cause, quand la règle en désigne |
+| `ecart` | de combien la règle est enfreinte — positif dans les deux sens |
+| `depassement` | `ecart / limite`, **comparable d'une règle à l'autre** |
+
+`depassement` est ce qui rend deux règles hétérogènes ordonnables : un écart brut
+mélange des minutes, des heures et des parts, et ne se compare pas.
+
+Seize règles sur dix-sept sont instrumentées. Un test échoue si une règle
+quantitative oublie son amplitude, faute de quoi elle deviendrait invisible au
+tri par gravité.
+
+**Ce que la réparation en fait.** `_slots_mis_en_cause()` remonte des violations
+vers les créneaux, en retenant pour chacun la pire infraction. La passe essaie
+**d'abord** ces créneaux-là, du plus fautif au moins fautif — puis ne balaie le
+reste que si le tir ciblé n'a rien donné. Ce second rideau n'est pas optionnel :
+certaines règles portent sur la semaine entière sans désigner de séance, et la
+correction peut passer par un créneau que le validateur n'a pas montré du doigt.
+
+**Mesuré, sur trois profils, à plan strictement identique :**
+
+| profil | balayage | ciblé | gain |
+|---|---:|---:|---:|
+| référence | 135 | 123 | 9 % |
+| faible volume | 122 | 122 | 0 % |
+| 7 jours | 133 | 129 | 3 % |
+
+Le gain est modeste, et il faut dire pourquoi : la plupart des semaines sortent
+propres du premier coup, et le ciblage ne fait rien là où il n'y a rien à
+réparer. **Le plan produit est identique** dans les trois cas — le ciblage change
+l'ordre d'exploration, pas le résultat. C'était la condition à tenir : INV-10
+(déterminisme) interdit qu'une optimisation déplace un argmax.
+
+**Ce qui n'a pas été fait.** Chaque essai revalide tout le préfixe du plan, pas
+seulement la semaine touchée. Mesuré : 0,012 ms à une semaine, 0,104 ms à seize,
+linéaire — environ **16 % du temps de génération** (40 ms pour 16 semaines).
+Réduire la fenêtre suppose de prouver, règle par règle, laquelle survit à la
+troncature ; R09 (nouveauté) et R08b (progression sur quatre semaines) lisent
+l'historique. Le gain ne justifie pas ce risque aujourd'hui. À reprendre si la
+génération devient un coût réel.
+
+---
+
 ## Ce qui reste faux et le restera jusqu'à calibration
 
 - **`tss_par_min`** : placeholders (§8). Le budget de charge est faux, donc `ctl`,

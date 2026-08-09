@@ -77,12 +77,46 @@ class Violation:
     message: str
     semaine: int | None = None
     date: date | None = None
+    #: Seances mises en cause. C'est ce qui permet a l'appelant de VISER la
+    #: seance a alleger au lieu de balayer toute la semaine.
     seance_ids: tuple[str, ...] = ()
     #: True pour une regle exprimee en BANDE plutot qu'en ordinal : elle peut
     #: rester inatteignable a certaines echelles de volume. Le distinguer evite
     #: que le compteur de violations devienne un bruit de fond (HYPOTHESES.md,
     #: H-05). Une tolerance se surveille en tendance, pas a l'unite.
     tolerance: bool = False
+
+    # --- amplitude de l'erreur ------------------------------------------------
+    # Le message porte deja les chiffres, mais dans une CHAINE : illisible par
+    # un programme. Sans ces trois champs, un appelant ne peut que compter les
+    # violations — pas savoir de combien il depasse, ni laquelle corriger en
+    # premier. C'est la difference entre une descente a l'aveugle et une
+    # correction ciblee.
+    mesure: float | None = None
+    limite: float | None = None
+    unite: str = ""
+    #: `plafond` : la mesure ne doit pas depasser la limite. `plancher` :
+    #: l'inverse. Determine le signe de l'ecart.
+    sens: str = "plafond"
+
+    @property
+    def ecart(self) -> float | None:
+        """De combien la regle est enfreinte. Toujours positif quand elle l'est."""
+        if self.mesure is None or self.limite is None:
+            return None
+        return (
+            self.mesure - self.limite
+            if self.sens == "plafond"
+            else self.limite - self.mesure
+        )
+
+    @property
+    def depassement(self) -> float | None:
+        """Ecart rapporte a la limite. Comparable d'une regle a l'autre."""
+        ecart = self.ecart
+        if ecart is None or not self.limite:
+            return None
+        return ecart / abs(self.limite)
 
     def __str__(self) -> str:
         ou = f" [S{self.semaine}]" if self.semaine is not None else ""
@@ -130,6 +164,7 @@ def _valider_espacements(
                     semaine=na,
                     date=b.date,
                     seance_ids=(a.seance_prevue_id, b.seance_prevue_id),
+                    mesure=ecart, limite=min_qualite, unite="h", sens="plancher",
                 )
             )
 
@@ -148,6 +183,7 @@ def _valider_espacements(
                     semaine=na,
                     date=b.date,
                     seance_ids=(a.seance_prevue_id, b.seance_prevue_id),
+                    mesure=ecart, limite=min_ecc, unite="h", sens="plancher",
                 )
             )
     return violations
@@ -178,6 +214,7 @@ def _valider_qualite_apres_sl(
                     semaine=numero,
                     date=s.date,
                     seance_ids=(sl.seance_prevue_id, s.seance_prevue_id),
+                    mesure=24.0, limite=48.0, unite="h", sens="plancher",
                 )
             )
     return violations
@@ -212,6 +249,7 @@ def _valider_progression(
                             f"= +{hausse:.1%} > +{max_pct:.0%}"
                         ),
                         semaine=semaine.numero,
+                        mesure=hausse, limite=max_pct, unite="part",
                     )
                 )
             # Formulation DISCRETE de "jamais volume ET intensite en hausse".
@@ -233,6 +271,12 @@ def _valider_progression(
                             f"en hausse la meme semaine"
                         ),
                         semaine=semaine.numero,
+                        seance_ids=tuple(
+                            x.seance_prevue_id
+                            for x in semaine.seances if x.contient_z2_z3
+                        ),
+                        mesure=float(semaine.n_seances_z2_z3),
+                        limite=float(reference.n_seances_z2_z3), unite="seances",
                     )
                 )
         reference = semaine
@@ -263,6 +307,7 @@ def _valider_progression(
                             f"(S{reference[0]}) = +{hausse:.1%} > +{max_d_plus:.0%}"
                         ),
                         semaine=semaine.numero,
+                        mesure=hausse, limite=max_d_plus, unite="part",
                     )
                 )
         reference = (semaine.numero, d_plus)
@@ -306,6 +351,8 @@ def _valider_decharges(
                         f"decharge (max {cadence_max})"
                     ),
                     semaine=semaine.numero,
+                    mesure=float(consecutives), limite=float(cadence_max),
+                    unite="semaines",
                 )
             )
     # --- cadence : ni deux decharges trop rapprochees -------------------------
@@ -320,6 +367,8 @@ def _valider_decharges(
                         f"semaine(s) < {cadence_min}"
                     ),
                     semaine=suivant,
+                    mesure=float(ecart), limite=float(cadence_min),
+                    unite="semaines", sens="plancher",
                 )
             )
 
@@ -336,6 +385,7 @@ def _valider_decharges(
                         "exempte de la cadence des decharges parce qu'il descend"
                     ),
                     semaine=semaine.numero,
+                    mesure=semaine.volume, limite=precedente.volume, unite="min",
                 )
             )
 
@@ -378,6 +428,8 @@ def _valider_decharges(
                         f"({details}) : ce n'est pas une decharge"
                     ),
                     semaine=numero,
+                    mesure=semaine.volume,
+                    limite=min(w.volume for w in precedentes), unite="min",
                 )
             )
         precedente = par_numero.get(numero - 1)
@@ -394,6 +446,8 @@ def _valider_decharges(
                         ),
                         tolerance=True,
                         semaine=numero,
+                        mesure=garde, limite=ratio_intensite, unite="part",
+                        sens="plancher",
                     )
                 )
     return violations
@@ -422,6 +476,7 @@ def _valider_zone_1_bloc(
                         f"{part:.1%} de Z1 < {plancher:.0%}"
                     ),
                     semaine=bloc[0].numero,
+                    mesure=part, limite=plancher, unite="part", sens="plancher",
                 )
             )
     return violations
@@ -565,6 +620,10 @@ def _valider_semaine(
                 regle=Regle.Z2_Z3_MAX,
                 message=f"{n} seances en Z2/Z3 > {plafond}",
                 semaine=semaine.numero,
+                seance_ids=tuple(
+                    x.seance_prevue_id for x in semaine.seances if x.contient_z2_z3
+                ),
+                mesure=float(n), limite=float(plafond), unite="seances",
             )
         )
 
@@ -584,6 +643,7 @@ def _valider_semaine(
                     semaine=semaine.numero,
                     date=sl.date,
                     seance_ids=(sl.seance_prevue_id,),
+                    mesure=part, limite=part_max, unite="part",
                 )
             )
 
@@ -599,6 +659,8 @@ def _valider_semaine(
                     "et aucune demande explicite de l'athlete"
                 ),
                 semaine=semaine.numero,
+                mesure=float(semaine.n_jours_repos), limite=float(minimum),
+                unite="jours", sens="plancher",
             )
         )
 
@@ -610,6 +672,11 @@ def _valider_semaine(
                 regle=Regle.ZONE_1_SEMAINE,
                 message=f"{semaine.part_zone_1:.1%} de Z1 < {plancher:.0%}",
                 semaine=semaine.numero,
+                seance_ids=tuple(
+                    x.seance_prevue_id for x in semaine.seances if x.contient_z2_z3
+                ),
+                mesure=semaine.part_zone_1, limite=plancher, unite="part",
+                sens="plancher",
             )
         )
 

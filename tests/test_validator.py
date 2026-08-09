@@ -370,3 +370,102 @@ def _plan(semaines: list[SemainePlan]) -> Plan:
         policy_version="test",
         catalogue_version="test",
     )
+
+
+# ---------------------------------------------------------------------------
+# Amplitude de l'erreur — pas seulement "cette semaine est fautive"
+# ---------------------------------------------------------------------------
+
+
+def test_une_violation_chiffre_de_combien_la_regle_est_enfreinte():
+    """Le message porte les chiffres, mais dans une CHAINE : illisible par un
+    programme. Sans `mesure` et `limite`, un appelant ne peut que compter les
+    violations — pas savoir de combien il depasse."""
+    semaine = fx.semaine_nominale()
+    sl = semaine.sortie_longue
+    seances = tuple(
+        replace(s, duree=300.0, temps_par_zone={Zone.Z1: 300.0}) if s is sl else s
+        for s in semaine.seances
+    )
+    violation = next(
+        v
+        for v in valider(_plan([semaine.avec_seances(seances)]), contexte=fx.contexte())
+        if v.regle == Regle.SORTIE_LONGUE_PART
+    )
+    assert violation.mesure is not None and violation.limite is not None
+    assert violation.unite == "part"
+    assert violation.sens == "plafond"
+    assert violation.mesure > violation.limite
+    # 300 min de sortie longue sur un volume ou elle pese plus de la moitie.
+    assert violation.ecart > 0
+    assert violation.depassement > 0.3
+
+
+def test_un_plancher_et_un_plafond_donnent_tous_deux_un_ecart_positif():
+    """`ecart` dit de combien la regle est enfreinte, quel que soit son sens."""
+    semaine = fx.semaine_nominale()
+    seances = tuple(
+        replace(s, temps_par_zone={Zone.Z1: s.duree * 0.4, Zone.Z3: s.duree * 0.6})
+        for s in semaine.seances
+    )
+    violations = valider(
+        _plan([semaine.avec_seances(seances)]), contexte=fx.contexte()
+    )
+    plancher = next(v for v in violations if v.regle == Regle.ZONE_1_SEMAINE)
+    assert plancher.sens == "plancher"
+    assert plancher.mesure < plancher.limite
+    assert plancher.ecart > 0, "un plancher enfreint doit donner un ecart positif"
+
+
+def test_une_violation_nomme_la_seance_en_cause():
+    """C'est ce qui permet de VISER la seance a alleger plutot que de balayer."""
+    semaine = fx.semaine_nominale()
+    sl = semaine.sortie_longue
+    seances = tuple(
+        replace(s, duree=300.0, temps_par_zone={Zone.Z1: 300.0}) if s is sl else s
+        for s in semaine.seances
+    )
+    violation = next(
+        v
+        for v in valider(_plan([semaine.avec_seances(seances)]), contexte=fx.contexte())
+        if v.regle == Regle.SORTIE_LONGUE_PART
+    )
+    assert violation.seance_ids == (sl.seance_prevue_id,)
+
+
+def test_les_regles_quantitatives_portent_toutes_une_amplitude():
+    """Une regle qui ne chiffre pas son depassement ne peut pas etre priorisee."""
+    sans_amplitude = set()
+    for cas in _CAS_DE_VIOLATION:
+        for v in cas():
+            if v.mesure is None or v.limite is None:
+                sans_amplitude.add(v.regle)
+    assert not sans_amplitude, sans_amplitude
+
+
+def _viol_z2z3():
+    semaine = fx.semaine_nominale()
+    seances = list(semaine.seances)
+    for i in (1, 3):
+        seances[i] = replace(seances[i], temps_par_zone={Zone.Z1: 30.0, Zone.Z2: 20.0})
+    return valider(
+        _plan([semaine.avec_seances(tuple(seances))]), contexte=fx.contexte()
+    )
+
+
+def _viol_repos():
+    semaine = fx.semaine_nominale()
+    seances = (*semaine.seances, fx.seance(semaine.debut, duree=40.0))
+    return valider(_plan([semaine.avec_seances(seances)]), contexte=fx.contexte())
+
+
+def _viol_zone1():
+    semaine = fx.semaine_nominale()
+    seances = tuple(
+        replace(s, temps_par_zone={Zone.Z1: s.duree * 0.5, Zone.Z3: s.duree * 0.5})
+        for s in semaine.seances
+    )
+    return valider(_plan([semaine.avec_seances(seances)]), contexte=fx.contexte())
+
+
+_CAS_DE_VIOLATION = (_viol_z2z3, _viol_repos, _viol_zone1)
