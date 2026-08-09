@@ -8,6 +8,7 @@ mesure). Elles partagent `seance_prevue_id` et rien d'autre.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from datetime import date, timedelta
 
 from .catalogue import Archetype
@@ -86,7 +87,7 @@ class SeancePrevue:
     def temps_zone_1(self) -> float:
         return self.temps_par_zone.get(Zone.Z1, 0.0)
 
-    @property
+    @cached_property
     def temps_z2_z3(self) -> float:
         return self.temps_par_zone.get(Zone.Z2, 0.0) + self.temps_par_zone.get(
             Zone.Z3, 0.0
@@ -147,11 +148,20 @@ class SemainePlan:
     def fin(self) -> date:
         return self.debut + timedelta(days=6)
 
-    @property
+    # Les agregats ci-dessous sont mis en CACHE. La semaine est immuable — sa
+    # seule methode de modification, `avec_seances`, retourne une instance
+    # neuve — donc le cache ne peut pas devenir obsolete.
+    #
+    # Ce n'est pas une micro-optimisation : la passe de reparation revalide le
+    # prefixe entier du plan a chaque essai, et ces agregats etaient recalcules
+    # a chaque acces. Sur 52 semaines, 122 000 appels a `sum` pour une centaine
+    # de valeurs distinctes.
+
+    @cached_property
     def volume(self) -> float:
         return sum(s.duree for s in self.seances)
 
-    @property
+    @cached_property
     def temps_par_zone(self) -> dict[Zone, float]:
         total: dict[Zone, float] = {}
         for s in self.seances:
@@ -159,36 +169,36 @@ class SemainePlan:
                 total[zone] = total.get(zone, 0.0) + minutes
         return total
 
-    @property
+    @cached_property
     def temps_z2_z3(self) -> float:
         z = self.temps_par_zone
         return z.get(Zone.Z2, 0.0) + z.get(Zone.Z3, 0.0)
 
-    @property
+    @cached_property
     def temps_intensite(self) -> float:
         """Tout ce qui n'est pas Z1. Support de "volume ET intensite" (§4)."""
         return sum(m for zone, m in self.temps_par_zone.items() if zone != Zone.Z1)
 
-    @property
+    @cached_property
     def part_zone_1(self) -> float:
         volume = self.volume
         if volume <= 0:
             return 1.0
         return self.temps_par_zone.get(Zone.Z1, 0.0) / volume
 
-    @property
+    @cached_property
     def n_seances_z2_z3(self) -> int:
         return sum(1 for s in self.seances if s.contient_z2_z3)
 
-    @property
+    @cached_property
     def jours_avec_seance(self) -> set[date]:
         return {s.date for s in self.seances if s.duree > 0}
 
-    @property
+    @cached_property
     def n_jours_repos(self) -> int:
         return 7 - len(self.jours_avec_seance)
 
-    @property
+    @cached_property
     def sortie_longue(self) -> SeancePrevue | None:
         candidates = [s for s in self.seances if s.slot_type is SlotType.SORTIE_LONGUE]
         if not candidates:

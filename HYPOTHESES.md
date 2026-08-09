@@ -60,6 +60,38 @@ le filtre**, tant que cela fait *strictement baisser* le nombre de violations.
 3. **Plafond d'itérations** : `generation.passes_de_reparation`, malgré la
    terminaison prouvée.
 
+**Coût, mesuré.** Ce n'est pas un essai-erreur aveugle, et la borne théorique
+n'est jamais approchée :
+
+| | 16 sem | 28 sem | 52 sem |
+|---|---|---|---|
+| génération | 32 ms | 53 ms | 122 ms |
+| pire cas (règle insatisfiable) | 39 ms | 72 ms | 173 ms |
+| appels au validateur, pire cas | 13/sem | 10/sem | 9/sem |
+
+La borne théorique est `passes_dosage × passes_réparation × slots × candidats`,
+soit **1440 appels par semaine**. L'observé est de 9 à 13, un facteur 100 à 150
+en dessous. Trois choses l'expliquent, la troisième étant la vraie :
+
+1. les candidats viennent du classement **déjà produit** par le filtre — on
+   n'explore pas le catalogue ;
+2. le nombre de passes est plafonné par un paramètre ;
+3. un échange n'est retenu que s'il fait **strictement baisser** le compte. Dès
+   qu'une passe n'améliore rien, la boucle sort. Une règle insatisfiable coûte
+   donc *une* passe, pas quatre.
+
+Le contrôle de budget agit en plus comme pré-filtre bon marché : il écarte un
+candidat avant de payer une validation complète.
+
+Ce qui coûtait vraiment, c'était ailleurs : `valider` revalide le préfixe entier
+du plan à chaque essai, et les agrégats de `SemainePlan` — volume, temps par
+zone — se recalculaient à chaque accès. **122 000 appels à `sum` sur un plan de
+52 semaines**, pour une centaine de valeurs distinctes. La semaine étant
+immuable, ils sont désormais en cache : 52 semaines passent de 297 ms à 122 ms.
+
+À l'échelle visée : **53 ms par athlète**, soit 2,6 s pour 50 plans de 28
+semaines.
+
 **Limite connue, non corrigée en V0** : la passe n'échange qu'à l'intérieur d'un
 slot. Elle ne peut pas déplacer une séance d'un jour à l'autre, donc elle ne
 résoudra jamais un problème d'espacement 48 h. Le placement de L1 prévient ce

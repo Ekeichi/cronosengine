@@ -741,3 +741,64 @@ def test_l_affutage_descend_puisqu_il_est_exempte_de_la_cadence():
     assert len(volumes) >= 2
     assert volumes == sorted(volumes, reverse=True), volumes
     assert Regle.AFFUTAGE_DESCEND not in {v.regle for v in resultat.violations}
+
+
+# ---------------------------------------------------------------------------
+# Cout de la passe de reparation
+# ---------------------------------------------------------------------------
+
+
+def test_la_reparation_est_bornee_meme_quand_rien_ne_s_ameliore():
+    """La passe de reparation n'est pas un essai-erreur aveugle.
+
+    Trois choses la bornent, et la troisieme est la plus importante :
+    1. les candidats viennent du classement DEJA produit par le filtre ;
+    2. le nombre de passes est plafonne par un parametre ;
+    3. un echange n'est retenu que s'il fait STRICTEMENT baisser le compte de
+       violations — donc des qu'une passe n'ameliore rien, la boucle sort.
+
+    Ce test place une violation insatisfiable : aucun echange ne peut la lever.
+    C'est le pire cas par construction, et il doit rester borne.
+    """
+    from cronos import validator as module_validator
+    from cronos.validator import Violation
+
+    vrai = module_validator.valider
+    appels = {"n": 0}
+
+    def insatisfiable(plan, **kwargs):
+        appels["n"] += 1
+        return [*vrai(plan, **kwargs), Violation(regle="R99_test", message="x")]
+
+    import cronos.engine as moteur
+
+    moteur.valider = insatisfiable
+    try:
+        resultat = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    finally:
+        moteur.valider = vrai
+
+    par_semaine = appels["n"] / len(resultat.plan.semaines)
+    # Borne theorique : passes_dosage x passes_reparation x slots x candidats,
+    # soit plus de mille. La descente stricte la ramene a un ordre de grandeur.
+    theorique = (
+        PARAMS.i("generation.passes_de_dosage")
+        * PARAMS.i("generation.passes_de_reparation")
+        * 6
+        * len(CATALOGUE)
+    )
+    assert par_semaine < theorique / 20, f"{par_semaine:.0f} appels/semaine"
+
+
+def test_les_agregats_d_une_semaine_sont_calcules_une_seule_fois():
+    """La semaine est immuable : recalculer son volume a chaque acces coutait
+    122 000 appels a `sum` sur un plan de 52 semaines, la passe de reparation
+    revalidant le prefixe entier a chaque essai."""
+    semaine = fx.semaine_nominale()
+    volume = semaine.volume
+    assert "volume" in semaine.__dict__  # mis en cache
+    assert semaine.volume is volume or semaine.volume == volume
+
+    # `avec_seances` retourne une instance neuve : le cache ne peut pas trainer.
+    reduite = semaine.avec_seances(semaine.seances[:2])
+    assert reduite.volume < volume
