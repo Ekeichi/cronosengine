@@ -434,3 +434,99 @@ def test_un_budget_epuise_ne_se_reporte_pas():
     assert not hasattr(budgets, "reporter")
     with pytest.raises(AttributeError):
         budgets.duree_totale = 999.0  # frozen : pas de recharge silencieuse
+
+
+# ---------------------------------------------------------------------------
+# Le glouton et le budget ecc (§3.2 ordre de remplissage, §3.3 filtre)
+# ---------------------------------------------------------------------------
+
+
+def test_seul_le_budget_ecc_se_depense_sequentiellement():
+    """Les trois autres budgets sont partitionnes par L1 AVANT que L2 ne tourne.
+
+    C'est ce qui empeche un slot rempli tot de manger les minutes d'un slot
+    rempli tard : `parametrer` lit `slot.duree_dispo`, jamais le budget courant.
+    Si ce test casse, le glouton de L2 devient expose a la famine sur `duree`.
+    """
+    slot = fx.slot(type_=SlotType.FACILE, duree=60.0)
+    arch = CATALOGUE.get("ef_moyenne")
+    riche = Budgets(duree_totale=10_000.0, n_qualite=9, d_plus=10_000.0, ecc=9)
+    pauvre = Budgets(duree_totale=1.0, n_qualite=0, d_plus=0.0, ecc=9)
+    etat = fx.etat()
+    assert parametrer(arch, slot, etat, riche, PARAMS) == parametrer(
+        arch, slot, etat, pauvre, PARAMS
+    ), "la parametrisation ne doit dependre que du slot, pas du budget restant"
+
+
+def _rejet(catalogue, arch_id, slot, budget, contexte, etat, phase=Phase.BASE_2):
+    retenus, rejets = filtrer(
+        catalogue, slot, phase, contexte, etat, budget, PARAMS
+    )
+    if arch_id in {a.id for a in retenus}:
+        return None
+    return next(r.raison for r in rejets if r.id == arch_id)
+
+
+def test_le_filtre_refuse_un_archetype_que_le_budget_ecc_ne_couvre_pas():
+    """Premiere ligne de defense : on ne peut pas depenser ce qu'on n'a pas."""
+    slot = fx.slot(type_=SlotType.DESCENTE, duree=70.0)
+    cout = RELIEF.get("t_descente_2").cout_ecc_points(PARAMS.d("budgets.cout_ecc"))
+    assert cout > 0, "le cas n'a de sens que si l'archetype coute de l'ecc"
+    sans_le_sou = Budgets(
+        duree_totale=600.0, n_qualite=2, d_plus=2000.0, ecc=cout - 1
+    )
+    # t_descente_2 exige d'avoir deja pratique t_descente_1 : ce prerequis est
+    # teste avant le budget, il masquerait le rejet qu'on veut observer.
+    etat = fx.etat(acquis={"t_descente_1": 5})
+    assert (
+        _rejet(RELIEF, "t_descente_2", slot, sans_le_sou,
+               fx.contexte_relief(), etat)
+        is Raison.BUDGET_ECC
+    )
+
+
+def test_un_slot_precoce_gourmand_en_ecc_affame_un_slot_tardif():
+    """LE risque du glouton, isole et epingle.
+
+    `descente` est servie avant `qualite` (ORDRE_REMPLISSAGE). Rien dans le
+    score de la descente ne tient compte de ce qu'elle laisse aux suivants :
+    les quatre termes de §3.3 regardent la seance, jamais le reste de la
+    semaine. Un argmax couteux fait donc tomber `qualite` en repli.
+
+    Ce test ne decrit pas un bug, il decrit la propriete du glouton, pour
+    qu'on sache si elle change. Elle est inoffensive sur le catalogue
+    marathon, ou tous les `cout_ecc` valent `nul`.
+    """
+    table = PARAMS.d("budgets.cout_ecc")
+    cout_desc = RELIEF.get("t_descente_2").cout_ecc_points(table)
+    cout_qual = RELIEF.get("t_cote").cout_ecc_points(table)
+    assert cout_desc > 0 and cout_qual > 0
+
+    # Un budget qui suffit aux deux separement, mais pas aux deux ensemble.
+    budget = Budgets(
+        duree_totale=600.0, n_qualite=2, d_plus=3000.0,
+        ecc=cout_desc + cout_qual - 1,
+    )
+    slot_q = fx.slot(type_=SlotType.QUALITE, duree=70.0)
+    ctx, etat = fx.contexte_relief(), fx.etat()
+
+    assert _rejet(RELIEF, "t_cote", slot_q, budget, ctx, etat) is None, (
+        "avant que la descente ne depense, la qualite passe"
+    )
+    apres = replace(budget, ecc=budget.ecc - cout_desc)
+    assert (
+        _rejet(RELIEF, "t_cote", slot_q, apres, ctx, etat) is Raison.BUDGET_ECC
+    ), "apres, elle ne passe plus : c'est la famine"
+
+
+def test_le_catalogue_marathon_neutralise_la_famine_ecc():
+    """Sur route, tous les archetypes coutent zero : le canal est dormant.
+
+    Si un archetype route se met a couter de l'ecc, la famine ci-dessus
+    redevient possible et ce test le signale.
+    """
+    table = PARAMS.d("budgets.cout_ecc")
+    couteux = [
+        i for i in CATALOGUE.ids if CATALOGUE.get(i).cout_ecc_points(table) > 0
+    ]
+    assert not couteux, couteux

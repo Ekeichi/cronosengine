@@ -464,6 +464,74 @@ génération devient un coût réel.
 
 ---
 
+## H-11 — Le glouton de L2 : où le risque est réel, où il ne l'est pas
+
+**Statut : constat sur le code existant. La spec impose l'argmax (§3.3) et
+l'ordre de remplissage (§3.2) — ce qui suit ne les change pas, il les mesure.**
+
+Un algorithme glouton peut faire le meilleur choix local pour un créneau, et
+laisser des miettes aux suivants. La question est de savoir quels budgets sont
+exposés à cette famine.
+
+**Trois budgets sur quatre ne le sont pas.** `duree_totale`, `n_qualite` et
+`d_plus` sont partitionnés par L1 *avant* que L2 ne voie le premier créneau :
+L1 dimensionne les slots, L2 choisit *dans* une enveloppe déjà fixée.
+`parametrer()` reçoit le budget mais ne le lit jamais — la durée vaut
+`min(slot.duree_dispo, archetype.duree_max)`. Le mardi ne peut donc pas manger
+les minutes du samedi : elles étaient réservées avant. Un test le verrouille
+(`test_seul_le_budget_ecc_se_depense_sequentiellement`).
+
+**Le quatrième, `ecc`, l'est.** C'est le seul budget du filtre dur (§3.3), et il
+se dépense au premier arrivé dans l'ordre `sortie_longue → descente → qualite →
+facile`. Le mécanisme a été reproduit : sur un catalogue à relief, forcer une
+descente à 4 points d'ecc fait tomber le créneau qualité en repli
+(`budget_ecc_insuffisant`), et le score de la semaine passe de 2,628 à 1,967
+(**−25 %**).
+
+**Ce qui protège aujourd'hui, et ce que ça vaut :**
+
+- Sur le catalogue marathon, tous les `cout_ecc` valent `nul`. Le canal est
+  **dormant, pas corrigé** — un test échoue si un archétype route se met à
+  coûter de l'ecc.
+- Le filtre refuse ce qui n'est pas finançable, donc la famine ne peut pas
+  produire de dépassement — seulement un repli.
+- Sur le catalogue relief, le glouton évite le piège **par chance** : l'archétype
+  cher se trouve moins bien noté que le doux. Aucun des quatre termes de score ne
+  regarde ce qu'une séance laisse au reste de la semaine. À 0,001 point près dans
+  l'autre sens, la semaine perdait sa séance de qualité.
+
+**La passe de réparation ne rattrape pas ça.** Les classements L2 sont figés au
+premier passage, et `_reparer_semaine` saute les créneaux en repli
+(`if resultat.fallback: continue`). Rendre la descente moins chère ne relancerait
+pas la sélection du créneau qualité affamé.
+
+**Écart au vrai optimum, mesuré.** Recherche exhaustive sur le produit des
+classements, budget réellement décrémenté à chaque niveau, comparée à l'argmax :
+
+| profil | semaines sous-optimales | manque à gagner |
+|---|---:|---:|
+| référence | 0 / 16 | 0,00 % |
+| faible volume | 0 / 16 | 0,00 % |
+| 3 jours/semaine | 0 / 16 | 0,00 % |
+| relief | 0 / 16 | 0,00 % |
+
+Il faut lire ce tableau avec la taille de l'espace de recherche : **1 à 144
+combinaisons admissibles** par semaine, et exactement **1** sur les profils
+contraints. Le glouton n'est pas optimal parce qu'il choisit bien — il est
+optimal parce que le filtre dur ne lui laisse presque rien à choisir. C'est le
+même fait que les taux de repli élevés (25 % à faible volume, 34 % sur trois
+jours) : **le catalogue est trop maigre pour le filtre**. Élargir le catalogue
+rendra le glouton faillible ; c'est à ce moment-là qu'il faudra y revenir.
+
+**Si le canal ecc se rouvre**, la correction la moins intrusive est un
+regret-check : après remplissage, si un créneau est en repli pour
+`budget_ecc_insuffisant`, rejouer la sélection en plafonnant l'ecc des créneaux
+déjà servis, et garder le résultat s'il supprime le repli. Cela reste un argmax
+par créneau — donc conforme à §3.3 — avec un second passage. Non implémenté :
+inutile tant que tous les coûts valent zéro.
+
+---
+
 ## Ce qui reste faux et le restera jusqu'à calibration
 
 - **`tss_par_min`** : placeholders (§8). Le budget de charge est faux, donc `ctl`,
