@@ -271,6 +271,7 @@ class Declencheur:
     DEGRADATIONS_REPETEES = "3_degradations_en_7_jours"
     ADHERENCE_BASSE = "adherence_sous_60pct_sur_2_semaines"
     DOULEUR_RECIDIVANTE = "douleur_4_sur_zone_recidivante"
+    DOULEUR_FORTE = "douleur_4_sur_zone_nouvelle"
     BLESSURE_A_REVOIR = "blessure_en_cours_depuis_plus_du_delai_de_revue"
     PLAFOND_DEGRADATIONS = "plafond_de_2_degradations_consecutives"
 
@@ -356,10 +357,14 @@ def evaluer_escalade(
     seuil_douleur = params.i("escalade.douleur_seuil")
     zones_recidivantes = {z.zone for z in contexte.zones_recidivantes}
     for douleur in etat.douleurs_recentes:
-        if douleur.niveau >= seuil_douleur and douleur.zone in zones_recidivantes:
+        if douleur.niveau >= seuil_douleur:
             escalades.append(
                 Escalade(
-                    declencheur=Declencheur.DOULEUR_RECIDIVANTE,
+                    declencheur=(
+                        Declencheur.DOULEUR_RECIDIVANTE
+                        if douleur.zone in zones_recidivantes
+                        else Declencheur.DOULEUR_FORTE
+                    ),
                     action_proposee="suspension_de_la_famille_et_revue_manuelle",
                     detail=f"{douleur.zone} niveau {douleur.niveau} le {douleur.date}",
                 )

@@ -57,10 +57,15 @@ class Allures:
     """
 
     par_zone: dict[Zone, tuple[float, float]]
+    #: Allure visee le jour J : temps estime / distance.
+    course: float | None = None
 
     @classmethod
     def depuis_vma(
-        cls, vma_kmh: float, pct_par_zone: dict[int, list[float]]
+        cls,
+        vma_kmh: float,
+        pct_par_zone: dict[int, list[float]],
+        course: float | None = None,
     ) -> Allures:
         par_zone = {}
         for zone, (bas, haut) in pct_par_zone.items():
@@ -72,7 +77,7 @@ class Allures:
                 60.0 / (vma_kmh * haut),
                 60.0 / (vma_kmh * bas),
             )
-        return cls(par_zone=par_zone)
+        return cls(par_zone=par_zone, course=course)
 
     def fourchette(self, zone: Zone) -> str | None:
         bornes = self.par_zone.get(zone)
@@ -87,7 +92,12 @@ def allures_de(contexte: Contexte, params: Params) -> Allures | None:
     """
     if not contexte.vma or contexte.vma <= 0:
         return None
-    return Allures.depuis_vma(contexte.vma, params.d("allures.pct_vma_par_zone"))
+    objectif = contexte.objectif
+    return Allures.depuis_vma(
+        contexte.vma,
+        params.d("allures.pct_vma_par_zone"),
+        course=objectif.profil.temps_estime / objectif.distance_km or None,
+    )
 
 
 def _mmss(minutes: float) -> str:
@@ -134,8 +144,10 @@ def allure_de(
 ) -> str | None:
     """Fourchette d'allure de la zone de travail, si elle a un sens ici."""
     archetype = catalogue.get(seance.archetype_id)
-    if allures is None or not allure_prescriptible(archetype):
+    if allures is None or archetype is None or not allure_prescriptible(archetype):
         return None
+    if archetype.allure_course:
+        return f"{_mmss(allures.course)}/km" if allures.course else None
     zone = _zone_de_travail(seance) or Zone.Z1
     return allures.fourchette(zone)
 
@@ -153,7 +165,9 @@ def consigne(
 
     if archetype is not None and archetype.est_intervalle and n_reps >= 1:
         bloc = f"{n_reps} x {duree_rep:.0f} min"
-        if zone is not None:
+        if archetype.allure_course:
+            bloc += " a allure de course"
+        elif zone is not None:
             bloc += f" en {ZONES[zone]}"
         else:
             # Series sans zone hors Z1 : ce n'est pas de l'intensite cardiaque.
@@ -161,7 +175,7 @@ def consigne(
             # une descente d'habituation n'est pas du renforcement.
             bloc += TRAVAIL_SANS_INTENSITE.get(archetype.intention, " de travail")
         if allure:
-            bloc += f" a {allure}"
+            bloc += f" ({allure})" if archetype.allure_course else f" a {allure}"
         if recup > 0:
             bloc += f", recup {recup:.0f} min"
         return bloc

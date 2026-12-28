@@ -98,6 +98,9 @@ class Archetype:
     prerequis: Prerequis = field(default_factory=Prerequis)
     bornes: BornesReps = field(default_factory=BornesReps)
 
+    #: Les blocs se courent a l'allure visee le jour J, pas a celle d'une zone.
+    allure_course: bool = False
+
     #: §3.4 progression : chaine d'habituation -> technique -> rapide.
     chaine: str | None = None
     rang_chaine: int = 0
@@ -295,6 +298,7 @@ def _archetype_depuis_dict(brut: dict[str, Any], version_catalogue: str) -> Arch
             duree_rep=float(bornes.get("duree_rep", 0.0)),
             duree_recup=float(bornes.get("duree_recup", 0.0)),
         ),
+        allure_course=bool(brut.get("allure_course", False)),
         chaine=brut.get("chaine"),
         rang_chaine=int(brut.get("rang_chaine", 0)),
         predecesseur=brut.get("predecesseur"),

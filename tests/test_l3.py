@@ -399,14 +399,16 @@ def test_une_blessure_ancienne_reste_bloquante_jusqu_a_confirmation():
     assert not any(a.famille is Famille.DESCENTE for a in candidats)
 
 
-def test_pas_d_escalade_sur_une_douleur_hors_zone_recidivante():
+def test_une_douleur_forte_sur_une_zone_nouvelle_alerte_aussi():
+    """La spec limitait l'alerte aux zones recidivantes : une premiere douleur a
+    5/5 passait sous silence (H-12)."""
     etat = fx.etat(
         douleurs_recentes=(DouleurSignalee(zone="epaule", niveau=5, date=JOUR),)
     )
     escalades = evaluer_escalade(
         JOUR, HistoriqueL3(), etat, fx.contexte(), CANAL_VIDE, PARAMS
     )
-    assert Declencheur.DOULEUR_RECIDIVANTE not in {e.declencheur for e in escalades}
+    assert Declencheur.DOULEUR_FORTE in {e.declencheur for e in escalades}
 
 
 # ---------------------------------------------------------------------------

@@ -52,11 +52,14 @@ def construire_macro(
     n_base_2 = params.i("gabarit_l0.semaines_base_2")
     n_base_1 = params.i("gabarit_l0.semaines_base_1")
 
-    lundi_debut = _lundi_de(date_debut)
+    # Un depart en milieu de semaine attend le lundi suivant : partir du lundi
+    # precedent creait des seances dans le passe, et une premiere semaine tronquee
+    # servirait de base trop basse a toute la progression.
+    lundi_debut = _lundi_de(date_debut + timedelta(days=6))
     lundi_course = _lundi_de(date_course)
     n_total = ((lundi_course - lundi_debut).days // 7) + 1
     if n_total <= 0:
-        raise ValueError("date_course anterieure a date_debut")
+        raise ValueError("aucune semaine a planifier entre date_debut et date_course")
 
     incompressible = n_specifique + n_affutage
     if n_total < incompressible:

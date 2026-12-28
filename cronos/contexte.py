@@ -122,13 +122,13 @@ class Contexte:
         manquants = set(self.jours_disponibles) - set(self.duree_max_par_jour)
         if manquants:
             raise ValueError(f"duree_max_par_jour incomplet pour {sorted(manquants)}")
-        if self.seances_max_semaine is not None and self.seances_max_semaine < 1:
-            raise ValueError("seances_max_semaine doit valoir au moins 1")
+        # Seule, une sortie longue pese 100 % du volume, pour 35 % permis (§4).
+        if self.seances_max_semaine is not None and self.seances_max_semaine < 2:
+            raise ValueError("seances_max_semaine doit valoir au moins 2")
         if self.plus_longue_sortie_12m is not None and self.plus_longue_sortie_12m <= 0:
             raise ValueError("plus_longue_sortie_12m doit etre positive")
 
     @property
     def n_seances_max(self) -> int:
-        if self.seances_max_semaine is not None:
-            return self.seances_max_semaine
-        return len(self.jours_disponibles)
+        n_jours = len(self.jours_disponibles)
+        return min(self.seances_max_semaine or n_jours, n_jours)
