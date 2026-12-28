@@ -7,10 +7,9 @@
 # AVERTISSEMENT (§8) : les `tss_par_min` sont des PLACEHOLDERS tant qu'ils n'ont
 # pas ete recalibres sur donnees reelles. Le budget de charge est faux jusque-la.
 #
-# Un archetype dont le `terrain` est declare PLAT ou PISTE porte un denivele
-# NUL : declarer 3 m/min sur une "sortie longue roulante" fabrique 435 m de D+
-# sur 145 min, ce qui n'est plus une sortie roulante. C'est ce qui faisait
-# echouer la rampe de denivele sur un plan route entierement plat.
+# Tout le catalogue est route : AUCUN archetype ne porte de denivele. Declarer
+# 4 m/min sur un footing fabrique 440 m de D+ sur 110 min, et une sortie longue
+# "roulante" a 3 m/min faisait echouer la rampe de denivele.
 #
 # `terrain` liste ce que la seance exige EN MEME TEMPS : [plat, piste] interdirait
 # la seance a qui n'a pas de piste.
@@ -19,7 +18,7 @@
 # incident sur une seance facile la fait compter dans le plafond de 3 seances
 # Z2/Z3 par semaine du validateur (§4).
 
-version: "0.2.0"
+version: "0.3.0"
 
 archetypes:
 
@@ -28,7 +27,7 @@ archetypes:
   # ===========================================================================
 
   - id: ef_courte
-    version: "1"
+    version: "2"
     libelle: "Endurance fondamentale courte"
     famille: endurance
     intention: aerobie_base
@@ -43,11 +42,11 @@ archetypes:
     rpe_attendu: 3
     tss_par_min: 0.50
     distribution_zones: {1: 1.0}
-    d_plus_par_min: 3
-    d_moins_par_min: 3
+    d_plus_par_min: 0
+    d_moins_par_min: 0
 
   - id: ef_moyenne
-    version: "1"
+    version: "2"
     libelle: "Endurance fondamentale"
     famille: endurance
     intention: aerobie_base
@@ -62,8 +61,8 @@ archetypes:
     rpe_attendu: 4
     tss_par_min: 0.55
     distribution_zones: {1: 1.0}
-    d_plus_par_min: 4
-    d_moins_par_min: 4
+    d_plus_par_min: 0
+    d_moins_par_min: 0
     prerequis:
       volume_7j_min: 150
 
@@ -231,7 +230,7 @@ archetypes:
     rang_chaine: 0
 
   - id: allure_specifique
-    version: "1"
+    version: "2"
     libelle: "Blocs a allure de course"
     famille: seuil
     allure_course: true
@@ -254,7 +253,8 @@ archetypes:
       plus_longue_descente: 20
       pente_descente_pct: 1
       technicite: 1
-    bornes: {n_reps_min: 2, n_reps_max: 4, duree_rep: 15, duree_recup: 4}
+    # 2 x 10 -> 2 x 30 min : c'est la duree d'un bloc qui prepare au marathon.
+    bornes: {n_reps_min: 2, n_reps_max: 2, duree_rep: 10, duree_rep_max: 30, duree_recup: 4}
     prerequis:
       volume_7j_min: 220
     chaine: seuil
@@ -262,7 +262,7 @@ archetypes:
     predecesseur: tempo_vallonne
 
   - id: sl_blocs_allure
-    version: "1"
+    version: "2"
     libelle: "Sortie longue avec blocs a allure de course"
     famille: seuil
     allure_course: true
@@ -285,7 +285,7 @@ archetypes:
       plus_longue_descente: 25
       pente_descente_pct: 1
       technicite: 1
-    bornes: {n_reps_min: 2, n_reps_max: 4, duree_rep: 12, duree_recup: 6}
+    bornes: {n_reps_min: 2, n_reps_max: 3, duree_rep: 10, duree_rep_max: 25, duree_recup: 6}
     prerequis:
       volume_7j_min: 300
       a_deja_fait: {sl_plate: 2, allure_specifique: 2}

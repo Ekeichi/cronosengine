@@ -29,7 +29,7 @@ ZONES = {
     Zone.Z2: "tempo",
     Zone.Z3: "seuil",
     Zone.Z4: "VO2max",
-    Zone.Z5: "sprint",
+    Zone.Z5: "VMA",
 }
 
 #: Nature du travail quand les series ne portent aucune intensite cardiaque.
@@ -108,12 +108,14 @@ def _mmss(minutes: float) -> str:
 def allure_prescriptible(archetype: Archetype | None) -> bool:
     """Vrai si l'archetype se court sur un terrain ou l'allure a un sens.
 
-    Le terrain VIDE signifie "court partout", donc du relief possible — et un
-    ensemble vide est mathematiquement inclus dans n'importe quel autre. D'ou le
-    test de non-vacuite, sans lequel toute l'endurance fondamentale recevrait
-    une allure de piste.
+    Le terrain VIDE signifie "court partout" : c'est alors le denivele declare qui
+    dit si la seance est plate.
     """
-    return bool(archetype and archetype.terrain and archetype.terrain <= TERRAINS_PLATS)
+    return (
+        archetype is not None
+        and archetype.terrain <= TERRAINS_PLATS
+        and archetype.d_plus_par_min == archetype.d_moins_par_min == 0
+    )
 
 
 @dataclass(frozen=True)

@@ -241,7 +241,16 @@ def _plafond_qualite(
     Exception, a petit volume : gele, il serait trop bas pour qu'un creneau de
     qualite s'ouvre, et le plan resterait bloque sans volume NI qualite. Le volume
     monte alors seul une semaine, et la qualite entre la suivante.
+
+    R15 passe d'abord : si aucun echange n'a ramene le cumul d'intensite sous sa
+    limite, une seance de qualite se retire et son temps redevient facile.
     """
+    n_qualite = sum(s.slot_type is SlotType.QUALITE for s in semaine.seances)
+    if n_qualite > 1 and semaine.part_zone_1 < (
+        params.f("validateur.plancher_zone_1_cumul") - 1e-9
+    ):
+        return n_qualite - 1, False
+
     reference = next((w for w in reversed(prefixe) if not w.est_decharge), None)
     if reference is None or semaine.est_decharge:
         return None
@@ -582,8 +591,11 @@ def _reparer_semaine(
     courant, regles_courantes, violations = compter(seances)
     passes_max = params.i("generation.passes_de_reparation")
 
-    def tenter(candidats_slots) -> bool:
-        """Essaie d'ameliorer en ne touchant qu'aux creneaux donnes."""
+    def tenter(candidats_slots, rang: int) -> bool:
+        """Essaie d'ameliorer en ne touchant qu'aux creneaux donnes.
+
+        `rang` 1 : l'echange doit lever une violation. `rang` 2 : la reduire suffit.
+        """
         nonlocal seances, courant, regles_courantes, violations
         ameliore = False
         for slot in candidats_slots:
@@ -615,7 +627,7 @@ def _reparer_semaine(
                     continue  # ne pas reintroduire un doublon deja evite
                 essai_seances = {**seances, slot.slot_id: essai}
                 n, regles, v = compter(essai_seances)
-                if n < courant:
+                if n[:rang] < courant[:rang]:
                     levees = sorted(regles_courantes - regles)
                     deviations[slot.slot_id] = (
                         "reconciliation slot/plan : "
@@ -645,10 +657,12 @@ def _reparer_semaine(
         # echoue : certaines regles portent sur la semaine entiere sans designer
         # de seance, et une correction peut passer par un creneau que le
         # validateur n'a pas montre du doigt.
-        if tenter(ordonnes):
-            continue
         restants = [s for s in slots if s.slot_id not in vises]
-        if not tenter(restants):
+        # Lever d'abord, reduire ensuite : sinon trois petits echanges remplacent
+        # celui qui suffisait, et la semaine perd toute son allure de course.
+        if not any(
+            tenter(groupe, rang) for rang in (1, 2) for groupe in (ordonnes, restants)
+        ):
             break
 
     return seances

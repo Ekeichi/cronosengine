@@ -16,8 +16,9 @@ from cronos.contexte import Blessure
 from cronos.engine import generer_plan, replanifier
 from cronos.l1 import DecisionBloc
 from cronos.l2 import Raison, filtrer
+from cronos.l3 import degrader
 from cronos.rendu import allures_de, consigne
-from cronos.types import Famille, Jour, Phase, SlotType, Terrain
+from cronos.types import Famille, Jour, Phase, SlotType, Terrain, Zone
 from cronos.validator import Regle
 
 PARAMS = fx.params()
@@ -217,8 +218,9 @@ def test_chaque_seance_a_blocs_garde_son_echauffement(volume):
     for s in _generer(volume_actuel_hebdo=volume).plan.seances:
         bornes = CATALOGUE[s.archetype_id].bornes
         n = s.parametres.get("n_reps", 0)
-        if bornes.duree_rep and n > bornes.n_reps_min:
-            bloc = n * (bornes.duree_rep + bornes.duree_recup) - bornes.duree_recup
+        duree_rep = s.parametres.get("duree_rep", 0.0)
+        if n > bornes.n_reps_min or duree_rep > bornes.duree_rep:
+            bloc = n * (duree_rep + bornes.duree_recup) - bornes.duree_recup
             assert s.duree - bloc >= minimum - 1e-6, (s.date, s.archetype_id)
 
 
@@ -231,3 +233,53 @@ def test_le_besoin_departage_les_seances_de_qualite():
         if e.contexte.slot == "qualite" and len(e.candidats) > 1
     ]
     assert sum(len(besoins) > 1 for besoins in choix) >= len(choix) / 3
+
+
+def _travail_a_allure_course(resultat, archetype_id: str) -> list[float]:
+    return [
+        s.parametres["n_reps"] * s.parametres["duree_rep"]
+        for s in resultat.plan.seances
+        if s.archetype_id == archetype_id
+    ]
+
+
+def test_le_travail_a_allure_de_course_progresse():
+    """La seance cle revenait neuf fois a l'identique : 3 x 15 min."""
+    resultat = _generer()
+    for archetype_id in ("allure_specifique", "sl_blocs_allure"):
+        travail = _travail_a_allure_course(resultat, archetype_id)
+        assert len(travail) >= 3, archetype_id
+        assert travail == sorted(travail), (archetype_id, travail)
+        assert travail[-1] >= 1.5 * travail[0], (archetype_id, travail)
+        assert all(travail.count(t) <= 3 for t in travail), (archetype_id, travail)
+
+
+def test_degrader_raccourcit_les_blocs_quand_les_repetitions_sont_au_plancher():
+    prevue = next(
+        s for s in reversed(_generer().plan.seances)
+        if s.archetype_id == "allure_specifique"
+    )
+    allegee = degrader(prevue, CATALOGUE, PARAMS)
+    assert allegee.duree < prevue.duree
+    assert allegee.parametres["duree_rep"] < prevue.parametres["duree_rep"]
+    travail = allegee.parametres["n_reps"] * allegee.parametres["duree_rep"]
+    assert allegee.duree - allegee.temps_par_zone[Zone.Z1] == pytest.approx(travail)
+
+
+@pytest.mark.parametrize("volume", [150.0, 420.0, 600.0])
+@pytest.mark.parametrize("n_semaines", [12, 16, 20, 28])
+def test_l_intensite_ne_se_cumule_pas_sur_une_semaine(volume, n_semaines):
+    """Seuil, allure de course et sortie longue a blocs montaient a 138 min."""
+    debut = fx.LUNDI + timedelta(weeks=28 - n_semaines)
+    for semaine in _generer(debut=debut, volume_actuel_hebdo=volume).plan.semaines:
+        assert semaine.part_zone_1 >= 0.80 - 1e-9, semaine.numero
+
+
+def test_la_grosse_semaine_garde_son_allure_de_course():
+    """Ramener le cumul sous sa limite ne doit pas couter la seance cle."""
+    specifiques = [
+        w for w in _generer().plan.semaines
+        if w.phase is Phase.SPECIFIQUE and not w.est_decharge
+    ]
+    for semaine in specifiques[-3:]:
+        assert any(CATALOGUE[s.archetype_id].allure_course for s in semaine.seances)

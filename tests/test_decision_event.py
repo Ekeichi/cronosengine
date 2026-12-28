@@ -24,6 +24,7 @@ from cronos.l2 import selectionner
 from cronos.l3 import decider
 from cronos.readiness import CANAL_VIDE
 from cronos.types import ActionEvent, Niveau, Phase, SlotType, Statut
+from cronos.validator import Regle
 
 PARAMS = fx.params()
 CATALOGUE = fx.catalogue()
@@ -269,10 +270,14 @@ def test_le_taux_de_conflit_reste_faible_sur_le_profil_de_reference():
     permanence — c'est ce chiffre qu'il faut surveiller avant calibration, pas
     celui des diversifications."""
     resultat = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
-    n_reparations = sum(
-        1
+    raisons = [
+        e.raison
         for e in resultat.journal.evenements
         if e.action is ActionEvent.REPARATION
-    )
-    taux = n_reparations / len(resultat.plan.seances)
-    assert taux < 0.10, f"{taux:.1%} de conflits score/regles"
+    ]
+    # R15 se compte a part : hors §4, et le score, qui choisit creneau par creneau,
+    # ne peut pas voir un cumul sur la semaine (H-13).
+    cumul = sum(Regle.CUMUL_INTENSITE in raison for raison in raisons)
+    for libelle, n in (("§4", len(raisons) - cumul), ("R15", cumul)):
+        taux = n / len(resultat.plan.seances)
+        assert taux < 0.10, f"{taux:.1%} de conflits score/{libelle}"

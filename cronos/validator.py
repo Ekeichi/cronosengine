@@ -42,6 +42,7 @@ class Regle:
     DESCENTE_SLOT_DEDIE = "R10_la_descente_est_un_slot_dedie"
     DESCENTE_EXPOSITION = "R11_exposition_minimale_a_la_descente"
     AVANT_COURSE = "R14_rien_de_dur_avant_la_course"
+    CUMUL_INTENSITE = "R15_cumul_d_intensite_sur_la_semaine"
 
 
 #: Regles qui ne viennent PAS de §4 : ajoutees parce que la spec laisse un angle
@@ -52,6 +53,7 @@ REGLES_HORS_SPEC: frozenset[str] = frozenset(
         "R12_progression_d_plus",  # rampe de denivele
         "R13_l_affutage_descend",  # contrepartie de l'exemption de R05a
         "R14_rien_de_dur_avant_la_course",  # §4 ne dit rien des derniers jours (H-12)
+        "R15_cumul_d_intensite_sur_la_semaine",  # plus exigeant que R08a (H-13)
     }
 )
 
@@ -682,12 +684,17 @@ def _valider_semaine(
             )
         )
 
-    # --- R08a : Z1 >= 70 % sur la semaine -------------------------------------
-    plancher = params.f("validateur.plancher_zone_1_semaine")
-    if semaine.volume > 0 and semaine.part_zone_1 < plancher - 1e-9:
+    # --- R08a : Z1 >= 70 % sur la semaine. R15 : meme mesure, plus exigeante ----
+    for regle, cle in (
+        (Regle.ZONE_1_SEMAINE, "plancher_zone_1_semaine"),
+        (Regle.CUMUL_INTENSITE, "plancher_zone_1_cumul"),
+    ):
+        plancher = params.f(f"validateur.{cle}")
+        if semaine.volume <= 0 or semaine.part_zone_1 >= plancher - 1e-9:
+            continue
         violations.append(
             Violation(
-                regle=Regle.ZONE_1_SEMAINE,
+                regle=regle,
                 message=f"{semaine.part_zone_1:.1%} de Z1 < {plancher:.0%}",
                 semaine=semaine.numero,
                 seance_ids=tuple(

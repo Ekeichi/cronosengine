@@ -188,13 +188,20 @@ def test_une_seance_en_relief_ne_recoit_aucune_allure():
         assert decrire(seance, relief, _allures()).allure is None
 
 
-def test_un_terrain_vide_ne_vaut_pas_terrain_plat():
-    """Le terrain vide signifie "court partout", donc du relief possible. Or un
-    ensemble vide est inclus dans n'importe quel autre : sans test de
-    non-vacuite, toute l'endurance fondamentale recevrait une allure de piste."""
-    assert CATALOGUE["ef_moyenne"].terrain == frozenset()
-    assert not allure_prescriptible(CATALOGUE["ef_moyenne"])
-    assert allure_prescriptible(CATALOGUE["seuil_continu"])
+def test_un_terrain_vide_recoit_une_allure_seulement_sans_denivele():
+    """Le terrain vide signifie "court partout" : c'est le denivele declare qui
+    dit si une allure a un sens."""
+    footing = CATALOGUE["ef_moyenne"]
+    assert footing.terrain == frozenset()
+    assert allure_prescriptible(footing)
+    assert not allure_prescriptible(replace(footing, d_plus_par_min=4.0))
+    assert consigne(_seance("ef_moyenne", 90.0), CATALOGUE, _allures()).endswith("/km")
+
+
+def test_les_intervalles_vo2_ne_sont_pas_des_sprints():
+    """1 min a 100-110 % de VMA, repetee dix fois, n'est pas un sprint."""
+    ligne = consigne(_seance("vo2_intervalles", 75.0, 10), CATALOGUE, _allures())
+    assert "en VMA a" in ligne and "sprint" not in ligne
 
 
 def test_une_vma_plus_haute_donne_des_allures_plus_rapides():
@@ -205,7 +212,7 @@ def test_une_vma_plus_haute_donne_des_allures_plus_rapides():
     assert rapide < lent
 
 
-def test_les_allures_s_ordonnent_de_l_endurance_au_sprint():
+def test_les_allures_s_ordonnent_de_l_endurance_a_la_vma():
     """Plus la zone monte, plus l'allure est rapide — donc le nombre de minutes
     par kilometre descend."""
     allures = _allures()

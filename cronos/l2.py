@@ -418,6 +418,7 @@ def parametrer(
     """Retourne (duree, parametres).
 
     n_reps = min + (max - min) * f(ctl_normalise, n_fois_deja_fait)
+    `duree_rep` suit la meme formule, arrondie en dessous au pas.
     """
     # Le filtre garantit deja `duree_min <= slot.duree_dispo` : on borne par le
     # haut, jamais par le bas. Etirer une seance jusqu'au minimum de son
@@ -439,17 +440,23 @@ def parametrer(
     n_reps = bornes.n_reps_min + (bornes.n_reps_max - bornes.n_reps_min) * f
     n_reps = int(round(n_reps))
 
-    # Une seance ne peut pas contenir plus de repetitions que sa duree n'en tient,
+    # Une seance ne peut pas contenir plus de travail que sa duree n'en tient,
     # echauffement compris. La derniere repetition n'a pas de recuperation.
-    cycle = bornes.duree_rep + bornes.duree_recup
+    bloc = duree - params.f("parametrisation.hors_bloc_min") + bornes.duree_recup
+    duree_rep = bornes.duree_rep
+    if bornes.duree_rep_max > bornes.duree_rep:
+        visee = duree_rep + (bornes.duree_rep_max - duree_rep) * f
+        visee = min(visee, bloc / bornes.n_reps_min - bornes.duree_recup)
+        pas = params.f("parametrisation.pas_duree_rep_min")
+        duree_rep = max(duree_rep, visee // pas * pas)
+    cycle = duree_rep + bornes.duree_recup
     if cycle > 0:
-        bloc = duree - params.f("parametrisation.hors_bloc_min") + bornes.duree_recup
         n_reps = min(n_reps, int(bloc // cycle))
     n_reps = max(bornes.n_reps_min, min(bornes.n_reps_max, n_reps))
 
     return duree, {
         "n_reps": float(n_reps),
-        "duree_rep": bornes.duree_rep,
+        "duree_rep": duree_rep,
         "duree_recup": bornes.duree_recup,
         "ctl_normalise": ctl_norm,
         "familiarite": familiarite,
