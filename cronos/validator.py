@@ -49,7 +49,7 @@ class Regle:
 REGLES_HORS_SPEC: frozenset[str] = frozenset(
     {
         "R11_exposition_minimale_a_la_descente",  # reciproque de R10 (H-03)
-        "R12_progression_d_plus",  # rampe de denivele (H-06)
+        "R12_progression_d_plus",  # rampe de denivele
         "R13_l_affutage_descend",  # contrepartie de l'exemption de R05a
         "R14_rien_de_dur_avant_la_course",  # §4 ne dit rien des derniers jours (H-12)
     }

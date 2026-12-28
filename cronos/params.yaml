@@ -7,7 +7,7 @@
 # Les champs marques [INVENTE] ne viennent pas de la spec : la spec nomme la regle
 # mais pas le nombre. Ils sont listes dans HYPOTHESES.md.
 
-version: "0.1.0"
+version: "0.2.0"
 
 # --- §2 L3 : seuils des drapeaux ---------------------------------------------
 drapeaux:
@@ -228,7 +228,7 @@ validateur:
   cout_ecc_fort_seuil: 4              # "forte charge excentrique" = cout_ecc >= k
   qualite_interdite_lendemain_sl: true
   progression_volume_max_pct: 0.10    # <= +10 % / semaine
-  # [INVENTE] Rampe de denivele, hors spec (HYPOTHESES.md, H-06). Plus permissive
+  # [INVENTE] Rampe de denivele, hors spec. Plus permissive
   # que celle du volume : le D+ depend du terrain choisi, donc il est plus
   # grumeleux. Le brider a +10 % figerait le plan sans gain de securite.
   progression_d_plus_max_pct: 0.20
@@ -340,7 +340,7 @@ placement_slots:
   duree_min_slot_intense: 45   # = duree_min du plus court archetype de qualite
 
 # --- §0/§7 Versions -----------------------------------------------------------
-policy_version: "0.1.0"
+policy_version: "0.2.0"
 
 # --- Generation : reconciliation slot / plan (voir HYPOTHESES.md, H-01) ------
 generation:

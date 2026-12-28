@@ -188,7 +188,7 @@ après.
 uv venv && uv pip install -e ".[dev]"
 .venv/bin/python demo.py        # génère un plan, le valide, pilote une journée
 .venv/bin/python simulation.py   # 28 semaines simulees, jour par jour
-.venv/bin/python -m pytest -q     # 278 tests
+.venv/bin/python -m pytest -q
 ```
 
 ```python
@@ -207,12 +207,12 @@ vue.horizon           # phases, volume cible, décharges
 
 texte(seance, catalogue, allures_de(contexte, params_defaut()))
 # "Seuil en blocs continus — 75 min — 2 x 8 min en seuil a 4:16–4:41/km, recup 3 min"
+# Les seances a allure de course affichent celle de l'objectif : temps estime / distance.
 ```
 
 Les allures ne sont prescrites que sur **piste et plat**, et seulement si
 l'athlète a déclaré une VMA. Ailleurs la vitesse dépend de la pente et pas de
-l'intensité : sur 13 des 21 archétypes le travail se fait en montée ou en
-descente, et une allure y serait faussement précise.
+l'intensité : une allure y serait faussement précise.
 
 `replanifier()` refait L1 et L2 à partir d'une semaine **sans rejouer L0** :
 §2 dit que le macro ne tourne qu'une fois. `simulation.py N` fait vivre une
@@ -224,11 +224,13 @@ corrigés jusqu'ici.
 
 | Document | Contenu |
 |---|---|
-| `cronos_spec_prompt.md` | spécification normative : schémas, règles, invariants |
 | `HYPOTHESES.md` | **ce que la spec ne dit pas, et ce qui a été décidé à sa place** |
 | `inputs.yaml` | registre des inputs, groupe par groupe |
-| `params.yaml` | toute valeur chiffrée, nommée — aucune constante en dur |
-| `catalogue/archetypes.yaml` | le catalogue de séances (12 archétypes, marathon route) |
+| `cronos/params.yaml` | toute valeur chiffrée, nommée — aucune constante en dur |
+| `cronos/archetypes.yaml` | le catalogue de séances (12 archétypes, marathon route) |
+
+Les renvois « § » du code visent la spécification d'origine, qui n'est pas dans
+ce dépôt.
 
 | Module | Rôle | Spec |
 |---|---|---|
@@ -247,11 +249,11 @@ violation vivrait dans une branche non parcourue.
 
 ## À savoir avant de toucher au code
 
-- **Lire `HYPOTHESES.md` d'abord.** Six points ne sont pas dans la spec et
-  demandent un arbitrage — dont un coût excentrique nul (extension) et la façon
-  dont un choix par slot se réconcilie avec une contrainte de plan.
+- **Lire `HYPOTHESES.md` d'abord.** Il liste ce qui n'est pas dans la spec et
+  demande un arbitrage — dont le tableau des blessures et les derniers jours
+  avant la course (H-12), à faire relire par un entraîneur ou un médecin.
 - Toute valeur chiffrée est une **hypothèse à calibrer**, pas une vérité. Elles
-  vivent dans `params.yaml` ; celles que la spec ne donne pas sont marquées
+  vivent dans `cronos/params.yaml` ; celles que la spec ne donne pas sont marquées
   `[INVENTE]`.
 - Les `tss_par_min` du catalogue sont des placeholders. Le budget de charge est
   faux jusqu'à recalibration, donc `ctl`, `atl` et `tsb` sont faux **en valeur
@@ -263,8 +265,11 @@ violation vivrait dans une branche non parcourue.
   pas une boucle de réparation. Ce qui est garanti — toutes les contraintes de
   sécurité de §4, sur tous les profils — et ce qui ne l'est pas est écrit dans
   `HYPOTHESES.md` (H-05) et figé dans `tests/test_engine.py`.
-- Deux règles (`R11` exposition à la descente, `R12` rampe de D+) **ne viennent
-  pas de §4** : elles comblent un angle mort. Elles sont listées dans
+- Zéro violation ne veut pas dire bon plan. `tests/test_marathon.py` juge le
+  résultat : progression, derniers jours, blessures, allure de course.
+- Quatre règles (`R11` exposition à la descente, `R12` rampe de D+, `R13`
+  affûtage, `R14` derniers jours avant la course) **ne viennent pas de §4** :
+  elles comblent un angle mort. Elles sont listées dans
   `validator.REGLES_HORS_SPEC` pour qu'on puisse toujours affirmer sans ambiguïté
   « ce plan respecte la spécification ».
 - Une réparation n'écrase jamais la trace : le `DecisionEvent` de sélection garde

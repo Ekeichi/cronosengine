@@ -337,7 +337,7 @@ def test_aucune_contrainte_de_securite_n_est_jamais_violee(nom):
     hors_securite = {
         Regle.DECHARGE_INTENSITE,  # tolerance a bande, voir H-05
         Regle.DESCENTE_EXPOSITION,  # objectif hors de portee, voir ci-dessous
-        Regle.PROGRESSION_D_PLUS,  # filet ajoute hors spec, voir H-06
+        Regle.PROGRESSION_D_PLUS,  # filet ajoute hors spec
     }
     securite = [v for v in resultat.violations if v.regle not in hors_securite]
     assert securite == [], [str(v) for v in securite]

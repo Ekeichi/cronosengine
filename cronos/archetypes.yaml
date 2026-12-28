@@ -19,7 +19,7 @@
 # incident sur une seance facile la fait compter dans le plafond de 3 seances
 # Z2/Z3 par semaine du validateur (§4).
 
-version: "0.1.0"
+version: "0.2.0"
 
 archetypes:
 
