@@ -108,10 +108,3 @@ class JournalExecutions:
 
     def jusqu_a(self, jour: date) -> JournalExecutions:
         return JournalExecutions([e for e in self._executions if e.date <= jour])
-
-    def fenetre(self, fin: date, jours: int) -> list[Execution]:
-        """Executions dans ]fin - jours, fin]."""
-        from datetime import timedelta
-
-        debut = fin - timedelta(days=jours)
-        return [e for e in self._executions if debut < e.date <= fin]

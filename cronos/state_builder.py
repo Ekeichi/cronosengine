@@ -130,8 +130,7 @@ def construire_etat(
     # `volume_max_12sem` : plus grosse semaine glissante de la periode.
     # C'est LUI, et non `volume_7j`, qui sert de reference aux prerequis du
     # catalogue : une semaine de decharge ne doit pas retirer a l'athlete l'acces
-    # aux seances qu'il encaisse depuis des mois. inputs.yaml le nomme deja :
-    # `plus_grosse_semaine_12m -> remplace_par: etat.max_volume_12sem`.
+    # aux seances qu'il encaisse depuis des mois.
     n_jours = params.i("etat.fenetre_volume_max_jours")
     largeur = params.i("etat.fenetre_volume_jours")
     volume_max_12sem = 0.0

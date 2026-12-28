@@ -69,7 +69,7 @@ etat:
   # charge = duree * rpe * k. [INVENTE] : la spec ne traite pas ce cas.
   charge_par_min_par_rpe: 0.15
   fenetre_volume_jours: 7
-  fenetre_volume_max_jours: 84    # 12 semaines (inputs.yaml : max_volume_12sem)
+  fenetre_volume_max_jours: 84    # 12 semaines
   fenetre_zone_jours: 7
   fenetre_ecc_jours: 7
   fenetre_exposition_jours: 21        # §3.4 besoin : exposition recente sur 21 j

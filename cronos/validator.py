@@ -54,23 +54,6 @@ REGLES_HORS_SPEC: frozenset[str] = frozenset(
 )
 
 
-#: Regles MONOTONES sous ajout de seance : une fois violees, ajouter une seance
-#: de plus ne peut pas les reparer. Ce sont les seules evaluables sur une semaine
-#: en cours de remplissage. Les autres (part de la sortie longue, plancher Z1,
-#: jour de repos) ne se jugent que sur une semaine complete — les evaluer trop tot
-#: ferait rejeter des plans corrects.
-REGLES_MONOTONES: frozenset[str] = frozenset(
-    {
-        "R01_max_3_seances_z2_z3",
-        "R02a_48h_entre_qualite",
-        "R02b_72h_entre_ecc_fort",
-        "R03_pas_de_qualite_le_lendemain_de_la_sl",
-        "R09_aucune_nouveaute_dans_les_10_derniers_jours",
-        "R10_la_descente_est_un_slot_dedie",
-    }
-)
-
-
 @dataclass(frozen=True)
 class Violation:
     regle: str
@@ -745,8 +728,3 @@ def valider(
 
 def est_valide(plan: Plan, **kwargs) -> bool:
     return not valider(plan, **kwargs)
-
-
-def valider_monotone(plan: Plan, **kwargs) -> list[Violation]:
-    """Sous-ensemble des regles evaluables sur un plan en cours de construction."""
-    return [v for v in valider(plan, **kwargs) if v.regle in REGLES_MONOTONES]

@@ -393,9 +393,6 @@ def parametrer(
     """Retourne (duree, parametres).
 
     n_reps = min + (max - min) * f(ctl_normalise, n_fois_deja_fait)
-
-    `preferences` et `ambition` sont des termes de SCORE, jamais des filtres, et
-    n'interviennent donc pas ici.
     """
     # Le filtre garantit deja `duree_min <= slot.duree_dispo` : on borne par le
     # haut, jamais par le bas. Etirer une seance jusqu'au minimum de son

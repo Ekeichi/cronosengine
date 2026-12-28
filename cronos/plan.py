@@ -12,7 +12,7 @@ from functools import cached_property
 from datetime import date, timedelta
 
 from .catalogue import Archetype
-from .types import Jour, Phase, SlotType, Terrain, Zone
+from .types import Jour, Phase, SlotType, Zone
 
 
 @dataclass(frozen=True)
@@ -38,10 +38,6 @@ class Budgets:
             d_plus=self.d_plus - d_plus,
             ecc=self.ecc - ecc,
         )
-
-    @property
-    def epuise(self) -> bool:
-        return self.duree_totale <= 0 or self.n_qualite < 0 or self.ecc < 0
 
 
 @dataclass(frozen=True)
@@ -83,10 +79,6 @@ class SeancePrevue:
     degradee: bool = False
     remplacee: bool = False
 
-    @property
-    def temps_zone_1(self) -> float:
-        return self.temps_par_zone.get(Zone.Z1, 0.0)
-
     @cached_property
     def temps_z2_z3(self) -> float:
         return self.temps_par_zone.get(Zone.Z2, 0.0) + self.temps_par_zone.get(
@@ -96,10 +88,6 @@ class SeancePrevue:
     @property
     def contient_z2_z3(self) -> bool:
         return self.temps_z2_z3 > 0
-
-    @property
-    def charge_ecc(self) -> int:
-        return self.cout_ecc_points
 
 
 def seance_depuis_archetype(
@@ -226,15 +214,3 @@ class Plan:
             if semaine.debut <= jour <= semaine.fin:
                 return semaine
         return None
-
-
-def duree_dispo(
-    jour: date, duree_max_par_jour: dict[Jour, float], plafond: float | None = None
-) -> float:
-    dispo = duree_max_par_jour.get(Jour(jour.weekday()), 0.0)
-    return min(dispo, plafond) if plafond is not None else dispo
-
-
-def terrain_ok(requis: frozenset[Terrain], accessible: frozenset[Terrain]) -> bool:
-    """§3.3 : `a.terrain <= contexte.terrain_accessible`."""
-    return requis <= accessible

@@ -29,7 +29,7 @@ from .types import (
     Zone,
 )
 
-CHEMIN_CATALOGUE_DEFAUT = RACINE / "catalogue" / "archetypes.yaml"
+CHEMIN_CATALOGUE_DEFAUT = RACINE / "archetypes.yaml"
 
 
 @dataclass(frozen=True)

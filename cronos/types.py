@@ -29,11 +29,6 @@ class Zone(IntEnum):
     Z5 = 5
 
 
-ZONES_QUALITE = frozenset({Zone.Z2, Zone.Z3, Zone.Z4, Zone.Z5})
-# §4 "Maximum 3 seances en zone 2 ou 3 par semaine."
-ZONES_Z2_Z3 = frozenset({Zone.Z2, Zone.Z3})
-
-
 class Phase(str, Enum):
     BASE_1 = "base_1"
     BASE_2 = "base_2"
@@ -186,12 +181,6 @@ class Mode(str, Enum):
 
     GENERATION = "generation"
     PRODUCTION = "production"
-
-
-class Ressenti(str, Enum):
-    BON = "bon"
-    CORRECT = "correct"
-    ABANDON = "abandon"
 
 
 class SourceProfil(str, Enum):

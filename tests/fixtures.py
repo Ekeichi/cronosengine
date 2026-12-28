@@ -210,7 +210,6 @@ def contexte_relief(**surcharges) -> Contexte:
             {Terrain.PLAT, Terrain.PISTE, Terrain.MONTEE,
              Terrain.DESCENTE_LONGUE, Terrain.TECHNIQUE}
         ),
-        d_plus_accessible=900.0,
     )
     base.update(surcharges)
     return contexte(**base)

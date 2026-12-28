@@ -37,10 +37,6 @@ class Drapeau:
     SUBJECTIF = "flag_subjectif"
 
 
-#: §1.4 "Le subjectif prime sur l'objectif en cas de conflit."
-DRAPEAUX_SUBJECTIFS = frozenset({Drapeau.COURBATURES, Drapeau.SUBJECTIF})
-
-
 @dataclass(frozen=True)
 class JourL3:
     """Ce que L3 a decide un jour donne. Historique propre a L3."""
