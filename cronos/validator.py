@@ -41,6 +41,7 @@ class Regle:
     NOUVEAUTE_AVANT_COURSE = "R09_aucune_nouveaute_dans_les_10_derniers_jours"
     DESCENTE_SLOT_DEDIE = "R10_la_descente_est_un_slot_dedie"
     DESCENTE_EXPOSITION = "R11_exposition_minimale_a_la_descente"
+    AVANT_COURSE = "R14_rien_de_dur_avant_la_course"
 
 
 #: Regles qui ne viennent PAS de §4 : ajoutees parce que la spec laisse un angle
@@ -48,25 +49,9 @@ class Regle:
 REGLES_HORS_SPEC: frozenset[str] = frozenset(
     {
         "R11_exposition_minimale_a_la_descente",  # reciproque de R10 (H-03)
-        "R12_progression_d_plus",  # rampe de denivele (H-06)
+        "R12_progression_d_plus",  # rampe de denivele
         "R13_l_affutage_descend",  # contrepartie de l'exemption de R05a
-    }
-)
-
-
-#: Regles MONOTONES sous ajout de seance : une fois violees, ajouter une seance
-#: de plus ne peut pas les reparer. Ce sont les seules evaluables sur une semaine
-#: en cours de remplissage. Les autres (part de la sortie longue, plancher Z1,
-#: jour de repos) ne se jugent que sur une semaine complete — les evaluer trop tot
-#: ferait rejeter des plans corrects.
-REGLES_MONOTONES: frozenset[str] = frozenset(
-    {
-        "R01_max_3_seances_z2_z3",
-        "R02a_48h_entre_qualite",
-        "R02b_72h_entre_ecc_fort",
-        "R03_pas_de_qualite_le_lendemain_de_la_sl",
-        "R09_aucune_nouveaute_dans_les_10_derniers_jours",
-        "R10_la_descente_est_un_slot_dedie",
+        "R14_rien_de_dur_avant_la_course",  # §4 ne dit rien des derniers jours (H-12)
     }
 )
 
@@ -603,6 +588,39 @@ def _valider_nouveaute(
     return violations
 
 
+def _valider_avant_course(plan: Plan, params: Params) -> list[Violation]:
+    """R14 : ni sortie longue ni intensite dans les derniers jours.
+
+    Sans elle, 82 min de sortie longue la veille d'un marathon passaient.
+    """
+    minimum = params.i("validateur.jours_faciles_avant_course")
+    violations: list[Violation] = []
+    for semaine in plan.semaines:
+        for s in semaine.seances:
+            dure = (
+                s.slot_type is SlotType.SORTIE_LONGUE
+                or s.est_qualite
+                or s.contient_z2_z3
+            )
+            jours = (plan.date_course - s.date).days
+            if dure and 0 <= jours < minimum:
+                violations.append(
+                    Violation(
+                        regle=Regle.AVANT_COURSE,
+                        message=(
+                            f"{s.archetype_id} ({s.duree:.0f} min) a {jours} jour(s) "
+                            f"de la course < {minimum}"
+                        ),
+                        semaine=semaine.numero,
+                        date=s.date,
+                        seance_ids=(s.seance_prevue_id,),
+                        mesure=float(jours), limite=float(minimum), unite="jours",
+                        sens="plancher",
+                    )
+                )
+    return violations
+
+
 def _valider_semaine(
     semaine: SemainePlan,
     contexte: Contexte | None,
@@ -733,6 +751,7 @@ def valider(
     violations.extend(_valider_decharges(semaines, params))
     violations.extend(_valider_zone_1_bloc(semaines, params))
     violations.extend(_valider_nouveaute(plan, semaines, connus, params))
+    violations.extend(_valider_avant_course(plan, params))
     violations.extend(
         _valider_exposition_descente(plan, semaines, contexte, catalogue, params)
     )
@@ -745,8 +764,3 @@ def valider(
 
 def est_valide(plan: Plan, **kwargs) -> bool:
     return not valider(plan, **kwargs)
-
-
-def valider_monotone(plan: Plan, **kwargs) -> list[Violation]:
-    """Sous-ensemble des regles evaluables sur un plan en cours de construction."""
-    return [v for v in valider(plan, **kwargs) if v.regle in REGLES_MONOTONES]

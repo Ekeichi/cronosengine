@@ -33,21 +33,21 @@ COURSE = date(2026, 9, 12)
 
 
 def contexte_demo() -> Contexte:
-    """Un athlete plausible : 7 h/semaine, montagne accessible, 65 km / 3800 m."""
+    """Un athlete plausible : 7 h/semaine sur 5 jours, marathon vise en 3 h 10."""
     return Contexte(
         athlete_id="demo-001",
         objectif=Objectif(
             date=COURSE,
-            distance_km=65.0,
-            d_plus=3800.0,
-            technicite=4,
+            distance_km=42.195,
+            d_plus=140.0,
+            technicite=1,
             profil=ProfilObjectif(
-                source=SourceProfil.GPX,
-                d_moins=3800.0,
-                plus_longue_montee=Montee(d_plus=900.0),
-                plus_longue_descente=Descente(d_moins=850.0, pente_moyenne_pct=14.0),
-                pct_distance_pente_sup_20=0.22,
-                temps_estime=600.0,
+                source=SourceProfil.ESTIME,
+                d_moins=140.0,
+                plus_longue_montee=Montee(d_plus=35.0),
+                plus_longue_descente=Descente(d_moins=35.0, pente_moyenne_pct=1.5),
+                pct_distance_pente_sup_20=0.0,
+                temps_estime=190.0,
             ),
         ),
         jours_disponibles=(Jour.MARDI, Jour.MERCREDI, Jour.JEUDI, Jour.SAMEDI, Jour.DIMANCHE),
@@ -59,7 +59,7 @@ def contexte_demo() -> Contexte:
             Jour.DIMANCHE: 120.0,
         },
         jour_sortie_longue=Jour.SAMEDI,
-        terrain_accessible=frozenset(Terrain) - {Terrain.TAPIS},
+        terrain_accessible=frozenset({Terrain.PLAT, Terrain.PISTE}),
         anciennete_course=5.0,
         volume_actuel_hebdo=420.0,
     )
@@ -79,7 +79,7 @@ def main() -> None:
     plan = resultat.plan
 
     print(f"PLAN — {len(plan.semaines)} semaines, {len(plan.seances)} seances\n")
-    entete = f"{'sem':>4} {'phase':<11} {'vol':>5} {'Z1':>5} {'D+':>6}  seances"
+    entete = f"{'sem':>4} {'phase':<11} {'vol':>5} {'Z1':>5}  seances"
     print(entete)
     print("-" * len(entete))
     for semaine in plan.semaines:
@@ -89,8 +89,7 @@ def main() -> None:
         )
         print(
             f"S{semaine.numero:<3} {semaine.phase.value:<11} {semaine.volume:5.0f} "
-            f"{semaine.part_zone_1:5.0%} "
-            f"{sum(s.d_plus for s in semaine.seances):6.0f}  {resume}{marque}"
+            f"{semaine.part_zone_1:5.0%}  {resume}{marque}"
         )
 
     # --- Validateur (§4) ------------------------------------------------------
@@ -112,7 +111,7 @@ def main() -> None:
 
     # --- Repartition des archetypes ------------------------------------------
     print("\nREPARTITION")
-    for slot_type in (SlotType.SORTIE_LONGUE, SlotType.QUALITE, SlotType.DESCENTE):
+    for slot_type in (SlotType.SORTIE_LONGUE, SlotType.QUALITE):
         choix = Counter(
             s.archetype_id for s in plan.seances if s.slot_type is slot_type
         )

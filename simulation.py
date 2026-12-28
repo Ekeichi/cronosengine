@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import random
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from cronos import (
@@ -28,8 +28,6 @@ from cronos import (
     Contexte,
     JournalDecisions,
     JournalExecutions,
-    Objectif,
-    ProfilObjectif,
     charger_catalogue,
     construire_etat,
     generer_plan,
@@ -37,14 +35,13 @@ from cronos import (
     piloter_jour,
     replanifier,
 )
-from cronos.contexte import Descente, Montee
 from cronos.execution import Douleur, Execution
 from cronos.l1 import DecisionBloc, bilan_bloc
 from cronos.l3 import HistoriqueL3
 from cronos.readiness import SerieObservee, construire_readiness
-from cronos.types import Jour, SourceProfil, Statut, Terrain
+from cronos.types import Statut
+from demo import COURSE, contexte_demo
 
-COURSE = date(2026, 9, 12)
 GRAINE = 20260302
 N_SEMAINES_DEFAUT = 28
 
@@ -61,34 +58,7 @@ def debut_pour(n_semaines: int) -> date:
 
 
 def contexte() -> Contexte:
-    return Contexte(
-        athlete_id="sim-001",
-        objectif=Objectif(
-            date=COURSE,
-            distance_km=65.0,
-            d_plus=3800.0,
-            technicite=4,
-            profil=ProfilObjectif(
-                source=SourceProfil.GPX,
-                d_moins=3800.0,
-                plus_longue_montee=Montee(d_plus=900.0),
-                plus_longue_descente=Descente(d_moins=850.0, pente_moyenne_pct=14.0),
-                pct_distance_pente_sup_20=0.22,
-                temps_estime=600.0,
-            ),
-        ),
-        jours_disponibles=(
-            Jour.MARDI, Jour.MERCREDI, Jour.JEUDI, Jour.SAMEDI, Jour.DIMANCHE
-        ),
-        duree_max_par_jour={
-            Jour.MARDI: 75.0, Jour.MERCREDI: 90.0, Jour.JEUDI: 75.0,
-            Jour.SAMEDI: 240.0, Jour.DIMANCHE: 120.0,
-        },
-        jour_sortie_longue=Jour.SAMEDI,
-        terrain_accessible=frozenset(Terrain) - {Terrain.TAPIS},
-        anciennete_course=5.0,
-        volume_actuel_hebdo=420.0,
-    )
+    return replace(contexte_demo(), athlete_id="sim-001")
 
 
 @dataclass
@@ -446,7 +416,11 @@ def main() -> None:
 
     catalogue = charger_catalogue()
     violations = valider(
-        plan, contexte=contexte(), catalogue=catalogue, params=params_defaut()
+        plan, contexte=contexte(), catalogue=catalogue, params=params_defaut(),
+        # L3 a pu faire courir un archetype que le plan n'avait jamais prescrit.
+        archetypes_connus=frozenset(
+            e.archetype_id for e in journal if e.statut is not Statut.SAUTEE
+        ),
     )
     prevu = sum(s.prevu for s in rapport)
     fait = sum(s.realise for s in rapport)

@@ -1,9 +1,9 @@
 # Hypothèses et écarts à la spécification
 
 La spec dit : *« Tout comportement non spécifié doit être signalé, jamais
-improvisé. »* Ce fichier est ce signalement. Rien de ce qui suit n'est dans
-`cronos_spec_prompt.md` — ce sont des décisions d'implémentation qui demandent
-un arbitrage.
+improvisé. »* Ce fichier est ce signalement. Rien de ce qui suit n'est dans la
+spec d'origine (hors de ce dépôt) — ce sont des décisions d'implémentation qui
+demandent un arbitrage.
 
 Trois catégories :
 
@@ -24,12 +24,12 @@ de la semaine.
 
 **Choix retenu** — une passe de réparation, dans `engine._reparer_semaine` :
 après remplissage, on échange un choix contre un autre candidat **déjà retenu par
-le filtre**, tant que cela fait *strictement baisser* le nombre de violations.
+le filtre**, tant que cela fait *strictement baisser* les violations : leur
+nombre d'abord, leur ampleur à nombre égal (H-12).
 
 - Le filtre n'est ni rejoué ni relâché : l'ensemble des candidats est identique,
   on descend seulement dans un classement existant. **INV-07 est intact.**
-- La descente est stricte et le compte de violations est un entier positif : la
-  boucle termine.
+- La descente est stricte sur un nombre fini de choix : la boucle termine.
 - Si aucun échange n'améliore, la semaine sort telle quelle et la violation
   remonte au validateur. **Mieux vaut un plan signalé non conforme qu'un plan
   silencieusement retouché.**
@@ -226,7 +226,7 @@ La fourchette en pourcentage de R05b reste la **cible de L1**
 
 **Effet mesuré** sur cinq profils × 28 semaines : de 4 violations à **0 violation
 de §4**. Les seules qui subsistent sont R11 (objectif hors de portée, voir H-03),
-une tolérance R05c sur terrain plat, et une R12 (voir H-06).
+une tolérance R05c sur terrain plat, et une R12 (rampe de D+, hors spec).
 
 **Trois bugs réels trouvés en chemin**, tous invisibles avant cette reformulation :
 
@@ -241,7 +241,7 @@ une tolérance R05c sur terrain plat, et une R12 (voir H-06).
   tombait à zéro qualité, et cette semaine dégénérée devenait la référence de la
   suivante — dont toute reprise d'intensité paraissait être une hausse. Le plan
   n'en ressortait plus. Le plafond est maintenant un **entier ≥ 1**, comme la
-  règle.
+  règle — sauf à petit volume (H-12).
 - **Charge excentrique confondue avec intensité.** Le facteur d'intensité fermait
   aussi le slot de descente, or `descente_habituation` est à 100 % de zone 1.
   §3.1 leur donne deux budgets distincts ; les confondre supprimait la descente
@@ -532,6 +532,61 @@ inutile tant que tous les coûts valent zéro.
 
 ---
 
+## H-12 — Un plan conforme n'est pas forcément un bon plan
+
+**Statut : extension. Tous les tests passaient, et le plan de référence culminait
+en semaine 0 puis plaçait une sortie longue la veille d'un marathon couru le
+dimanche.** `tests/test_marathon.py` juge désormais le résultat.
+
+**À faire relire par un entraîneur ou un médecin** — valeurs de bon sens, pas
+sourcées :
+
+| décision | valeur | où |
+|---|---|---|
+| ni sortie longue ni qualité avant la course (R14) | 7 jours | `validateur.jours_faciles_avant_course` |
+| footing maximal dans cette fenêtre | 60 min | `placement_slots.duree_max_facile_avant_course` |
+| repos complet avant la course | 1 jour | `placement_slots.jours_repos_avant_course` |
+| genou, quadriceps, hanche, pied blessés | ni VO2 ni seuil | `zones_a_familles_interdites` |
+| dos blessé | pas de VO2 | `zones_a_familles_interdites` |
+| temps hors du bloc de répétitions | 15 min | `parametrisation.hors_bloc_min` |
+
+**Volume.** Trois causes l'empêchaient de monter. Une récupération de 45 min
+gagnait un créneau facile de 70 : le filtre écarte maintenant ce qui ne remplit
+pas le créneau. Une décharge retirait les prérequis de volume : on lit la plus
+grosse semaine sur 12. À petit volume, le gel « pas de volume et d'intensité
+ensemble » bloquait les deux à vie : le volume monte seul une semaine, la qualité
+entre la suivante.
+
+**Régresser** est une marche de 15 % en début de bloc. Appliquée chaque semaine,
+la baisse se composait.
+
+**Replanifier** repart de la dernière charge *planifiée*, plus du volume déclaré
+en début de saison. Le volume *réalisé* n'est toujours pas pris en compte : après
+un bloc manqué, c'est la décision humaine de fin de bloc (`regresse`) qui baisse
+la charge.
+
+**Douleur ≥ 4 sur une zone non récidivante** : alerte (`DOULEUR_FORTE`), alors que
+la spec la réserve aux récidives. L3 ne change pas la séance du jour pour autant :
+suspendre une famille d'archétypes reste une décision de L1.
+
+**Score.** `cibles_phase` compte en part de séance entière, comme l'état la
+mesure. Une composante `allure_course` rejoint la spécificité : les quatre autres
+mesurent du relief et ne départagent rien sur route.
+
+| créneaux de qualité départagés par | avant | après |
+|---|---:|---:|
+| besoin | 4 / 29 | 12 / 31 |
+| spécificité | 0 / 29 | 31 / 31 |
+
+**Réparation.** Un échange est retenu s'il réduit l'ampleur à nombre égal de
+violations. Une semaine à 63 % de zone 1 demandait deux échanges ; le premier
+arrivait à 69,97 % et était jeté.
+
+**Départ en milieu de semaine** : le plan commence le lundi suivant. Une première
+semaine tronquée servirait de base trop basse à toute la progression.
+
+---
+
 ## Ce qui reste faux et le restera jusqu'à calibration
 
 - **`tss_par_min`** : placeholders (§8). Le budget de charge est faux, donc `ctl`,
@@ -540,7 +595,7 @@ inutile tant que tous les coûts valent zéro.
 - **`cibles_phase`** : la spec impose le mécanisme du terme `besoin` (écart à la
   cible de phase), pas les cibles. Celles de `params.yaml` sont plausibles, pas
   mesurées.
-- **Métrique de spécificité** : la spec impose le terme, pas la distance. Quatre
+- **Métrique de spécificité** : la spec impose le terme, pas la distance. Cinq
   composantes normalisées, poids et échelles inventés.
 - **`f(ctl_normalise, n_fois_deja_fait)`** : la spec donne la forme
   `n_reps = min + (max-min) * f`, pas `f`. Combinaison linéaire, poids inventés.

@@ -12,11 +12,14 @@
 # sur 145 min, ce qui n'est plus une sortie roulante. C'est ce qui faisait
 # echouer la rampe de denivele sur un plan route entierement plat.
 #
+# `terrain` liste ce que la seance exige EN MEME TEMPS : [plat, piste] interdirait
+# la seance a qui n'a pas de piste.
+#
 # `distribution_zones` doit sommer a 1. Elle doit etre HONNETE : declarer du Z2
 # incident sur une seance facile la fait compter dans le plafond de 3 seances
 # Z2/Z3 par semaine du validateur (§4).
 
-version: "0.1.0"
+version: "0.2.0"
 
 archetypes:
 
@@ -150,7 +153,7 @@ archetypes:
     distances_cibles: [court, moyen, long, ultra]
     duree_min: 45
     duree_max: 90
-    terrain: [plat, piste]
+    terrain: [plat]
     cout_ecc: nul
     delai_ecc: 0
     rpe_attendu: 6
@@ -180,7 +183,7 @@ archetypes:
     distances_cibles: [court, moyen, long]
     duree_min: 48
     duree_max: 90
-    terrain: [plat, piste]
+    terrain: [plat]
     cout_ecc: nul
     delai_ecc: 0
     rpe_attendu: 7
@@ -210,7 +213,7 @@ archetypes:
     distances_cibles: [court, moyen, long, ultra]
     duree_min: 45
     duree_max: 80
-    terrain: [plat, piste]
+    terrain: [plat]
     cout_ecc: nul
     delai_ecc: 0
     rpe_attendu: 5
@@ -231,13 +234,14 @@ archetypes:
     version: "1"
     libelle: "Blocs a allure de course"
     famille: seuil
+    allure_course: true
     intention: seuil
     slots_compatibles: [qualite]
     phases: [base_2, specifique, affutage]
     distances_cibles: [court, moyen]
     duree_min: 50
     duree_max: 100
-    terrain: [plat, piste]
+    terrain: [plat]
     cout_ecc: nul
     delai_ecc: 0
     rpe_attendu: 6
@@ -260,7 +264,8 @@ archetypes:
   - id: sl_blocs_allure
     version: "1"
     libelle: "Sortie longue avec blocs a allure de course"
-    famille: endurance
+    famille: seuil
+    allure_course: true
     intention: endurance_longue
     slots_compatibles: [sortie_longue]
     phases: [specifique]
@@ -295,7 +300,7 @@ archetypes:
     distances_cibles: [court, moyen, long]
     duree_min: 60
     duree_max: 95
-    terrain: [plat, piste]
+    terrain: [plat]
     cout_ecc: nul
     delai_ecc: 0
     rpe_attendu: 7
@@ -326,7 +331,7 @@ archetypes:
     distances_cibles: [court, moyen]
     duree_min: 50
     duree_max: 75
-    terrain: [plat, piste]
+    terrain: [plat]
     cout_ecc: nul
     delai_ecc: 0
     rpe_attendu: 8

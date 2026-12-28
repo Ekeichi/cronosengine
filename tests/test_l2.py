@@ -179,16 +179,6 @@ def test_filtre_blessure_en_cours_est_dur():
     assert _raisons(rejets)["t_descente_2"] == Raison.BLESSURE
 
 
-def test_preferences_et_ambition_ne_sont_pas_des_filtres():
-    """§3.5 : "`preferences` et `ambition` sont des termes de score, jamais des
-    filtres"."""
-    neutre, _ = _filtrer()
-    extreme, _ = _filtrer(
-        contexte=fx.contexte(ambition=1.0, preferences={"descente": -10.0})
-    )
-    assert {a.id for a in neutre} == {a.id for a in extreme}
-
-
 def test_inv07_aucun_assouplissement_quand_les_candidats_sont_vides():
     """INV-07. Le fallback est TYPE, il ne rouvre pas le filtre."""
     contexte = fx.contexte(terrain_accessible=frozenset())

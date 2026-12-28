@@ -7,7 +7,7 @@
 # Les champs marques [INVENTE] ne viennent pas de la spec : la spec nomme la regle
 # mais pas le nombre. Ils sont listes dans HYPOTHESES.md.
 
-version: "0.1.0"
+version: "0.2.0"
 
 # --- §2 L3 : seuils des drapeaux ---------------------------------------------
 drapeaux:
@@ -44,7 +44,9 @@ escalade:
   degradations_max_fenetre: 3         # "3 degradations en 7 jours"
   adherence_seuil: 0.60               # "adherence < 60 %"
   adherence_fenetre_semaines: 2       # "...sur 2 semaines"
-  douleur_seuil: 4                    # "douleur >= 4 sur zone recidivante"
+  # La spec limite l'alerte aux zones recidivantes. [EXTENSION] (H-12) : toute
+  # zone alerte, sinon une premiere douleur a 5/5 passe sous silence.
+  douleur_seuil: 4
   # [INVENTE] Une blessure declaree bloque une famille par filtre dur, sans
   # expiration possible. Au-dela de ce delai, le moteur reclame une confirmation
   # humaine — il ne leve jamais le filtre seul.
@@ -69,7 +71,7 @@ etat:
   # charge = duree * rpe * k. [INVENTE] : la spec ne traite pas ce cas.
   charge_par_min_par_rpe: 0.15
   fenetre_volume_jours: 7
-  fenetre_volume_max_jours: 84    # 12 semaines (inputs.yaml : max_volume_12sem)
+  fenetre_volume_max_jours: 84    # 12 semaines
   fenetre_zone_jours: 7
   fenetre_ecc_jours: 7
   fenetre_exposition_jours: 21        # §3.4 besoin : exposition recente sur 21 j
@@ -103,15 +105,17 @@ budgets:
 # clinicien avant mise en service. Volontairement CONSERVATRICE en attendant :
 # mieux vaut interdire une famille de trop que d'en autoriser une de trop.
 zones_a_familles_interdites:
-  quadriceps: [descente]
-  genou: [descente]
+  # Les familles de relief n'existent plus dans le catalogue route : une zone qui
+  # ne bloquait qu'elles ne bloquait plus rien. D'ou `vo2max` et `seuil`.
+  quadriceps: [descente, vo2max, seuil]
+  genou: [descente, vo2max, seuil]
   ischio: [vo2max, seuil]
   mollet: [vo2max, cote]
   achille: [vo2max, cote]
   tibia: [vo2max, seuil]
-  hanche: [cote]
-  pied: [descente]
-  dos: [renforcement]
+  hanche: [cote, vo2max, seuil]
+  pied: [descente, vo2max, seuil]
+  dos: [renforcement, vo2max]
 
 # --- §3.4 Score ---------------------------------------------------------------
 score:
@@ -127,14 +131,16 @@ score:
     base_2: 0.40
     specifique: 1.00
     affutage: 0.80
-  # Similarite archetype <-> objectif.profil. Moyenne ponderee de 4 ecarts
+  # Similarite archetype <-> objectif.profil. Moyenne ponderee d'ecarts
   # normalises, chacun ramene dans [0, 1]. [INVENTE] : la spec impose le terme,
-  # pas la metrique.
+  # pas la metrique. Quatre composantes de relief, muettes sur une course plate,
+  # et l'allure de course, la seule qui distingue deux seances sur route.
   specificite_composantes:
-    poids_montee: 0.30
-    poids_descente: 0.30
-    poids_pente_descente: 0.20
-    poids_pct_pente_sup_20: 0.20
+    poids_allure_course: 0.20       # au-dela, la meme seance revient chaque semaine
+    poids_montee: 0.24
+    poids_descente: 0.24
+    poids_pente_descente: 0.16
+    poids_pct_pente_sup_20: 0.16
   specificite_echelles:               # denominateurs de normalisation
     montee_m: 800.0
     descente_m: 800.0
@@ -146,41 +152,42 @@ score:
   progression_n_pour_maitrise: 3      # [INVENTE] n occurrences "faite" -> archetype maitrise
 
 # --- §3.4 besoin : cibles de distribution par phase ---------------------------
-# Fraction du TEMPS hebdomadaire visee par intention physiologique.
-# [INVENTE] : la spec impose le mecanisme (ecart a la cible de phase), pas les cibles.
-# Contrainte de coherence : aerobie_base >= plancher_zone_1 du validateur.
+# Part du temps visee par intention, une seance comptant EN ENTIER pour la sienne
+# (echauffement compris) : c'est ainsi que `etat.exposition_21j` la mesure. Une
+# cible de 4 % de seuil, pensee en minutes de travail, etait depassee par la
+# premiere seance, et le terme dominant du score valait zero partout.
+# [INVENTE] : calees sur ce que les creneaux de L1 permettent (une sortie longue,
+# une ou deux qualites). `vo2max` garde une place a cote du seuil.
 cibles_phase:
   base_1:
-    aerobie_base: 0.82
-    endurance_longue: 0.10
-    force_specifique: 0.04
-    seuil: 0.02
+    aerobie_base: 0.47
+    endurance_longue: 0.32
+    seuil: 0.18
+    force_specifique: 0.01
     descente: 0.01
-    vo2max: 0.005
-    technique: 0.005
+    technique: 0.01
   base_2:
-    aerobie_base: 0.74
-    endurance_longue: 0.12
-    force_specifique: 0.06
-    seuil: 0.04
-    descente: 0.02
-    vo2max: 0.01
+    aerobie_base: 0.35
+    endurance_longue: 0.32
+    seuil: 0.24
+    vo2max: 0.06
+    force_specifique: 0.01
+    descente: 0.01
     technique: 0.01
   specifique:
-    aerobie_base: 0.70
-    endurance_longue: 0.14
-    force_specifique: 0.06
-    seuil: 0.04
-    descente: 0.04
-    vo2max: 0.01
+    aerobie_base: 0.35
+    endurance_longue: 0.32
+    seuil: 0.26
+    vo2max: 0.04
+    force_specifique: 0.01
+    descente: 0.01
     technique: 0.01
   affutage:
-    aerobie_base: 0.80
-    endurance_longue: 0.08
-    force_specifique: 0.03
-    seuil: 0.05
-    descente: 0.02
-    vo2max: 0.01
+    aerobie_base: 0.42
+    endurance_longue: 0.25
+    seuil: 0.30
+    force_specifique: 0.01
+    descente: 0.01
     technique: 0.01
 
 # --- Allures cibles (couche de rendu, hors spec) -----------------------------
@@ -209,6 +216,9 @@ parametrisation:
   poids_ctl: 0.5
   poids_familiarite: 0.5
   n_fois_pour_familiarite_max: 4
+  #: [INVENTE] Minutes gardees hors du bloc de repetitions : echauffement + retour
+  #: au calme. Cede devant `n_reps_min`.
+  hors_bloc_min: 15
 
 # --- §4 Validateur : contraintes dures ---------------------------------------
 validateur:
@@ -218,7 +228,7 @@ validateur:
   cout_ecc_fort_seuil: 4              # "forte charge excentrique" = cout_ecc >= k
   qualite_interdite_lendemain_sl: true
   progression_volume_max_pct: 0.10    # <= +10 % / semaine
-  # [INVENTE] Rampe de denivele, hors spec (HYPOTHESES.md, H-06). Plus permissive
+  # [INVENTE] Rampe de denivele, hors spec. Plus permissive
   # que celle du volume : le D+ depend du terrain choisi, donc il est plus
   # grumeleux. Le brider a +10 % figerait le plan sans gain de securite.
   progression_d_plus_max_pct: 0.20
@@ -242,6 +252,8 @@ validateur:
   plancher_zone_1_bloc: 0.75
   bloc_zone_1_semaines: 4
   nouveaute_interdite_jours_avant_course: 10
+  # [INVENTE] R14, hors spec (HYPOTHESES.md, H-12). Lues aussi par le placement.
+  jours_faciles_avant_course: 7       # ni sortie longue ni qualite a J-6 et apres
   # §4 "La descente est un slot dedie, jamais un effet de bord du parcours."
   # Regle sans seuil : voir HYPOTHESES.md (H-03). Elle porte sur l'intention de
   # l'archetype, pas sur un plafond de D- brut.
@@ -304,6 +316,10 @@ placement_slots:
   jours_min_entre_ecc: 3
   #: Le lendemain de la sortie longue ne recoit jamais un slot de qualite (§4).
   interdire_qualite_lendemain_sl: true
+  #: [INVENTE] Jours de repos complet juste avant la course (1 = la veille).
+  jours_repos_avant_course: 1
+  #: [INVENTE] Duree maximale d'un footing a l'interieur de `jours_faciles_avant_course`.
+  duree_max_facile_avant_course: 60
   #: Part du volume hebdomadaire allouee a la sortie longue. Borne haute = §4.
   part_sortie_longue: 0.32   # borne dure du validateur : 0.35
   #: Part du budget restant (apres sortie longue) allouee a chaque slot intense.
@@ -324,12 +340,12 @@ placement_slots:
   duree_min_slot_intense: 45   # = duree_min du plus court archetype de qualite
 
 # --- §0/§7 Versions -----------------------------------------------------------
-policy_version: "0.1.0"
+policy_version: "0.2.0"
 
 # --- Generation : reconciliation slot / plan (voir HYPOTHESES.md, H-01) ------
 generation:
   #: Passes de reparation d'une semaine. Chaque passe ne retient un echange que
-  #: s'il fait BAISSER le nombre de violations : la boucle est monotone.
+  #: s'il fait BAISSER les violations (nombre, puis ampleur) : boucle monotone.
   passes_de_reparation: 4
   #: Reprises du dosage des slots quand la semaine realise moins que son budget.
   passes_de_dosage: 5

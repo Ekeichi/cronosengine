@@ -7,14 +7,13 @@ a l'ecriture, pas une revue de code.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 
 from .types import (
     CategorieDistance,
     Famille,
     Jour,
-    Ressenti,
     SourceProfil,
     Terrain,
     categorie_distance,
@@ -62,15 +61,6 @@ class Objectif:
 
 
 @dataclass(frozen=True)
-class CourseMarquante:
-    date: date
-    distance_km: float
-    d_plus: float
-    temps: float  # minutes
-    ressenti: Ressenti
-
-
-@dataclass(frozen=True)
 class Blessure:
     """Blessure en cours, DATEE.
 
@@ -108,44 +98,20 @@ class Contexte:
 
     # --- environnement ---
     terrain_accessible: frozenset[Terrain] = frozenset({Terrain.PLAT})
-    d_plus_accessible: float = 0.0  # metres de D+ atteignables par sortie
-    acces_salle: bool = False
-    altitude_residence: float = 0.0
 
     # --- profil sportif (demarrage a froid, remplace par l'etat a 8 semaines) ---
     anciennete_course: float = 0.0  # annees
     volume_actuel_hebdo: float = 0.0  # minutes
-    plus_grosse_semaine_12m: float | None = None
+    #: Minutes. Declaree, elle borne la premiere sortie longue du plan.
     plus_longue_sortie_12m: float | None = None
-    d_plus_hebdo_actuel: float | None = None
-    force_reguliere: bool = False
     #: Vitesse maximale aerobie, km/h. Optionnelle : sans elle, aucune allure
     #: n'est prescrite — le rendu se rabat sur la zone et le RPE.
     vma: float | None = None
-    sports_complementaires: tuple[str, ...] = ()
-
-    # --- experience (non derivable) ---
-    courses_marquantes: tuple[CourseMarquante, ...] = ()
-    experience_descente: int = 2
-    experience_nuit: bool = False
-    experience_chaleur: bool = False
-
-    # --- physique ---
-    date_naissance: date | None = None
-    sexe: str = "M"
-    masse: float | None = None
-    suivi_cycle: bool = False  # opt-in explicite
 
     # --- fragilites ---
     blessures_en_cours: tuple[Blessure, ...] = ()
     zones_recidivantes: tuple[ZoneRecidivante, ...] = ()
     contre_indications: frozenset[Famille] = frozenset()
-    sensibilite_descente: int = 3
-
-    # --- intention ---
-    objectifs_secondaires: tuple[Objectif, ...] = ()
-    ambition: float = 0.5  # 0..1, terme de score, jamais un filtre (§3.5)
-    preferences: dict[str, float] = field(default_factory=dict)
 
     # --- §4 "un jour de repos complet par semaine, sauf demande explicite" ---
     demande_explicite_sans_repos: bool = False
@@ -156,9 +122,13 @@ class Contexte:
         manquants = set(self.jours_disponibles) - set(self.duree_max_par_jour)
         if manquants:
             raise ValueError(f"duree_max_par_jour incomplet pour {sorted(manquants)}")
+        # Seule, une sortie longue pese 100 % du volume, pour 35 % permis (§4).
+        if self.seances_max_semaine is not None and self.seances_max_semaine < 2:
+            raise ValueError("seances_max_semaine doit valoir au moins 2")
+        if self.plus_longue_sortie_12m is not None and self.plus_longue_sortie_12m <= 0:
+            raise ValueError("plus_longue_sortie_12m doit etre positive")
 
     @property
     def n_seances_max(self) -> int:
-        if self.seances_max_semaine is not None:
-            return self.seances_max_semaine
-        return len(self.jours_disponibles)
+        n_jours = len(self.jours_disponibles)
+        return min(self.seances_max_semaine or n_jours, n_jours)

@@ -112,7 +112,7 @@ def _remplir_semaine(
     sur un budget non consomme depasse mecaniquement sa part du volume REEL. On
     redemande donc a L1 de doser, cette fois sur le volume realisable.
     """
-    plafond_sl: float | None = None
+    plafond_sl = _plafond_progression_sl(contexte, plan_prefixe, params)
     plafond_qualite: int | None = None
     enveloppe = budgets
     meilleur: tuple[int, SemainePlan, dict, list[str], dict[str, str]] | None = None
@@ -147,7 +147,7 @@ def _remplir_semaine(
             break
 
         nouveau_sl = _plafond_sortie_longue(semaine, params)
-        nouveau_q = _plafond_qualite(semaine, plan_prefixe)
+        nouveau_q = _plafond_qualite(semaine, plan_prefixe, params)
         correction = _correction_decharge(semaine, plan_prefixe, params)
         if nouveau_sl is None and nouveau_q is None and correction is None:
             break
@@ -185,6 +185,22 @@ def _remplir_semaine(
     return semaine, fallbacks
 
 
+def _plafond_progression_sl(
+    contexte: Contexte, prefixe: tuple[SemainePlan, ...], params: Params
+) -> float | None:
+    """Plafond de la sortie longue pour qui a declare sa plus longue sortie.
+
+    Sans lui, la premiere sortie longue vaut 32 % du volume : 145 min pour un
+    athlete qui n'a jamais depasse une heure. Non declaree, rien n'est borne.
+    """
+    if contexte.plus_longue_sortie_12m is None:
+        return None
+    deja = [w.sortie_longue.duree for w in prefixe if w.sortie_longue is not None]
+    return max(contexte.plus_longue_sortie_12m, *deja, 0.0) * (
+        1.0 + params.f("validateur.progression_volume_max_pct")
+    )
+
+
 def _plafond_sortie_longue(semaine: SemainePlan, params: Params) -> float | None:
     """Plafond a imposer a la sortie longue, ou None si §4 est deja respecte.
 
@@ -205,7 +221,7 @@ def _plafond_sortie_longue(semaine: SemainePlan, params: Params) -> float | None
 
 
 def _plafond_qualite(
-    semaine: SemainePlan, prefixe: tuple[SemainePlan, ...]
+    semaine: SemainePlan, prefixe: tuple[SemainePlan, ...], params: Params
 ) -> tuple[int, bool] | None:
     """Plafond sur le NOMBRE de slots de qualite, ou None si §4 est respecte.
 
@@ -214,13 +230,17 @@ def _plafond_qualite(
     volume — c'est la decision de L1 — on ramene le nombre de seances de qualite
     a celui de la derniere semaine de charge.
 
-    Retourne `(plafond, geler_volume)`. Le plafond est un entier >= 1 : une
-    semaine ne doit jamais tomber a zero qualite, sans quoi elle devient une
-    reference degeneree qui interdit a la suivante de remonter.
+    Retourne `(plafond, geler_volume)`. Le plafond vaut au moins 1 : une semaine
+    ne doit pas tomber a zero qualite, sans quoi elle devient une reference
+    degeneree qui interdit a la suivante de remonter.
 
     `geler_volume` est vrai quand le plancher de 1 rend le plafond insuffisant —
     typiquement au retour d'une semaine sans qualite. §4 interdit de monter les
     deux : puisqu'on ne peut plus baisser la qualite, c'est le volume qui gele.
+
+    Exception, a petit volume : gele, il serait trop bas pour qu'un creneau de
+    qualite s'ouvre, et le plan resterait bloque sans volume NI qualite. Le volume
+    monte alors seul une semaine, et la qualite entre la suivante.
     """
     reference = next((w for w in reversed(prefixe) if not w.est_decharge), None)
     if reference is None or semaine.est_decharge:
@@ -239,6 +259,10 @@ def _plafond_qualite(
         if s.contient_z2_z3 and s.slot_type is not SlotType.QUALITE
     )
     cible = reference.n_seances_z2_z3 - hors_qualite
+    if cible < 1 and reference.volume * params.f(
+        "placement_slots.part_max_intense_du_budget"
+    ) < params.f("placement_slots.duree_min_slot_intense"):
+        return 0, False
     return max(1, cible), cible < 1
 
 
@@ -521,10 +545,12 @@ def _reparer_semaine(
     params: Params,
     deviations: dict[str, str] | None = None,
 ) -> dict[str, SeancePrevue]:
-    """Echange les choix tant que cela reduit le nombre de violations de §4.
+    """Echange les choix tant que cela reduit les violations de §4.
 
-    Descente stricte : un echange n'est retenu que s'il fait BAISSER le compte.
-    Le nombre de violations est un entier positif, donc la boucle se termine.
+    Descente stricte du couple (nombre de violations, somme des depassements). A
+    nombre egal, reduire l'ampleur compte : une semaine a 63 % de Z1 peut demander
+    deux echanges, dont le premier ne leve rien a lui seul. Les choix sont en
+    nombre fini et `passes_de_reparation` borne la boucle.
     Si aucun echange ne l'ameliore, la semaine sort telle quelle et la violation
     remonte au validateur — mieux vaut un plan signale non conforme qu'un plan
     silencieusement retouche.
@@ -550,7 +576,8 @@ def _reparer_semaine(
 
     def compter(candidates):
         v = diagnostiquer(candidates)
-        return len(v), {x.regle for x in v}, v
+        ampleur = round(sum(x.depassement or 0.0 for x in v), 9)
+        return (len(v), ampleur), {x.regle for x in v}, v
 
     courant, regles_courantes, violations = compter(seances)
     passes_max = params.i("generation.passes_de_reparation")
@@ -575,7 +602,9 @@ def _reparer_semaine(
                     duree=essai.duree, qualite=essai.est_qualite,
                     d_plus=essai.d_plus, ecc=essai.cout_ecc_points,
                 )
-                if apres.ecc < 0 or apres.n_qualite < 0 or apres.duree_totale < 0:
+                # Tolerance : une semaine qui remplit son budget tombe a -1e-14, et
+                # sans elle plus aucun echange n'etait possible.
+                if apres.ecc < 0 or apres.n_qualite < 0 or apres.duree_totale < -1e-6:
                     continue  # L2 depense dans l'enveloppe, il ne la depasse pas
                 if slot.type is not SlotType.FACILE and any(
                     autre.archetype_id == candidat.id
@@ -590,8 +619,8 @@ def _reparer_semaine(
                     levees = sorted(regles_courantes - regles)
                     deviations[slot.slot_id] = (
                         "reconciliation slot/plan : "
-                        + (", ".join(levees) if levees
-                           else "reduction du nombre de violations")
+                        + (", ".join(levees)
+                           or "reduit " + ", ".join(sorted(regles_courantes)))
                         + f" (argmax {seances[slot.slot_id].archetype_id}"
                         f" -> {essai.archetype_id})"
                     )
@@ -602,7 +631,7 @@ def _reparer_semaine(
         return ameliore
 
     for _ in range(passes_max):
-        if courant == 0:
+        if not violations:
             break
         # Le validateur ne dit pas seulement QUE la semaine est fautive : il
         # nomme les seances en cause et chiffre le depassement. On essaie donc
@@ -886,9 +915,10 @@ def replanifier(
         contexte=contexte,
         catalogue=catalogue,
         etat=etat,
-        volume_reference=max(
-            derniere_charge, _volume_de_depart(contexte, etat, params)
-        ),
+        # Pas de `max` avec le volume declare : il faisait remonter d'un coup un
+        # athlete qui sortait d'une semaine de maladie.
+        volume_reference=derniere_charge
+        or _volume_de_depart(contexte, etat, params),
         decisions_bloc=decisions_bloc or {},
         generation=f"{a_partir_de:%Y%m%d}",
         prefixe=conservees,

@@ -21,7 +21,7 @@ from .contexte import Contexte
 from .etat import Etat
 from .params import Params, params_defaut
 from .plan import Budgets, Slot, SeancePrevue, seance_depuis_archetype
-from .types import Famille, Phase
+from .types import Famille, Phase, SlotType
 
 
 class Raison:
@@ -35,6 +35,7 @@ class Raison:
     PHASE = "phase_incompatible"
     DISTANCE = "distance_cible_incompatible"
     DUREE = "duree_min_superieure_au_slot"
+    TROP_COURTE = "ne_remplit_pas_le_creneau_facile"
     TERRAIN = "terrain_inaccessible"
     PREREQ_VOLUME = "prerequis_volume_7j"
     PREREQ_ACQUIS = "prerequis_a_deja_fait"
@@ -104,7 +105,13 @@ def _familles_interdites_par_blessure(
     table = params.get("zones_a_familles_interdites") or {}
     interdites: set[Famille] = set()
     for blessure in contexte.blessures_en_cours:
-        for nom in table.get(blessure.zone, []):
+        if blessure.zone not in table:
+            # Une zone mal orthographiee ne bloquerait rien, sans le dire.
+            raise ValueError(
+                f"zone de blessure inconnue : {blessure.zone!r} "
+                f"(connues : {', '.join(sorted(table))})"
+            )
+        for nom in table[blessure.zone]:
             interdites.add(Famille(nom))
     return frozenset(interdites)
 
@@ -197,7 +204,11 @@ def filtrer(
     params = params or params_defaut()
     familles_bloquees = _familles_interdites_par_blessure(contexte, params)
     table_ecc = params.d("budgets.cout_ecc")
-    volume_reference = volume_de_reference(contexte, etat, params)
+    # La plus grosse semaine recente, pas la derniere : sinon une decharge retire
+    # l'acces aux seances que l'athlete encaisse depuis des mois.
+    volume_reference = max(
+        volume_de_reference(contexte, etat, params), etat.volume_max_12sem
+    )
 
     candidats: list[Archetype] = []
     rejets: list[Rejet] = []
@@ -217,6 +228,19 @@ def filtrer(
             candidats.append(archetype)
         else:
             rejets.append(Rejet(id=archetype.id, raison=motif))
+
+    # Un creneau facile doit etre rempli : 45 min de recuperation dans un creneau
+    # de 70 perdent 25 min, et la semaine suivante progresse depuis ce volume
+    # ampute. Le plan ne montait jamais.
+    if slot.type is SlotType.FACILE and candidats:
+        remplissage = {a.id: min(a.duree_max, slot.duree_dispo) for a in candidats}
+        plein = max(remplissage.values())
+        rejets += [
+            Rejet(id=a.id, raison=Raison.TROP_COURTE)
+            for a in candidats
+            if remplissage[a.id] < plein
+        ]
+        candidats = [a for a in candidats if remplissage[a.id] == plein]
     return candidats, rejets
 
 
@@ -262,6 +286,7 @@ def terme_specificite(
     echelles = params.d("score.specificite_echelles")
 
     composantes = (
+        (float(poids["poids_allure_course"]), float(archetype.allure_course), 1.0, 1.0),
         (
             float(poids["poids_montee"]),
             profil_seance.plus_longue_montee,
@@ -393,9 +418,6 @@ def parametrer(
     """Retourne (duree, parametres).
 
     n_reps = min + (max - min) * f(ctl_normalise, n_fois_deja_fait)
-
-    `preferences` et `ambition` sont des termes de SCORE, jamais des filtres, et
-    n'interviennent donc pas ici.
     """
     # Le filtre garantit deja `duree_min <= slot.duree_dispo` : on borne par le
     # haut, jamais par le bas. Etirer une seance jusqu'au minimum de son
@@ -417,10 +439,12 @@ def parametrer(
     n_reps = bornes.n_reps_min + (bornes.n_reps_max - bornes.n_reps_min) * f
     n_reps = int(round(n_reps))
 
-    # Une seance ne peut pas contenir plus de repetitions que sa duree n'en tient.
+    # Une seance ne peut pas contenir plus de repetitions que sa duree n'en tient,
+    # echauffement compris. La derniere repetition n'a pas de recuperation.
     cycle = bornes.duree_rep + bornes.duree_recup
     if cycle > 0:
-        n_reps = min(n_reps, max(bornes.n_reps_min, int(duree // cycle)))
+        bloc = duree - params.f("parametrisation.hors_bloc_min") + bornes.duree_recup
+        n_reps = min(n_reps, int(bloc // cycle))
     n_reps = max(bornes.n_reps_min, min(bornes.n_reps_max, n_reps))
 
     return duree, {

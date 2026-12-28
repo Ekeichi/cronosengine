@@ -129,7 +129,9 @@ def emettre_budgets(
         variation = params.f("budgets_l1.affutage_volume_pct")
     elif decision is DecisionBloc.PROGRESSE:
         variation = params.f("budgets_l1.progression_volume_pct")
-    elif decision is DecisionBloc.REGRESSE:
+    elif decision is DecisionBloc.REGRESSE and semaine.semaine_bloc == 1:
+        # Une marche, pas une pente : appliquee chaque semaine, la baisse de 15 %
+        # se composait en -40 % sur le bloc.
         variation = params.f("budgets_l1.regression_volume_pct")
     else:
         variation = 0.0
@@ -165,18 +167,21 @@ def _jours_de_la_semaine(debut: date) -> list[date]:
     return [debut + timedelta(days=i) for i in range(7)]
 
 
-def _jours_ouverts(contexte: Contexte, semaine_debut: date) -> list[date]:
+def _jours_ouverts(
+    contexte: Contexte, semaine_debut: date, params: Params
+) -> list[date]:
     """Jours disponibles, en garantissant le jour de repos complet de §4.
 
-    Le jour de course et les jours suivants ne sont jamais ouverts : le plan
-    s'arrete a la course, il ne la programme pas comme une seance.
+    La veille, le jour de course et les jours suivants ne sont jamais ouverts : le
+    plan s'arrete a la course, il ne la programme pas comme une seance.
     """
+    repos = timedelta(days=params.i("placement_slots.jours_repos_avant_course"))
     disponibles = [
         j
         for j in _jours_de_la_semaine(semaine_debut)
         if Jour(j.weekday()) in contexte.jours_disponibles
         and contexte.duree_max_par_jour.get(Jour(j.weekday()), 0.0) > 0
-        and j < contexte.objectif.date
+        and j < contexte.objectif.date - repos
     ]
     if contexte.demande_explicite_sans_repos or len(disponibles) < 7:
         return disponibles
@@ -213,7 +218,7 @@ def placer_slots(
     pleine taille et affame les slots faciles jusqu'a les fermer.
     """
     params = params or params_defaut()
-    jours = _jours_ouverts(contexte, semaine.debut)
+    jours = _jours_ouverts(contexte, semaine.debut, params)
     if not jours:
         return ()
 
@@ -280,18 +285,28 @@ def placer_slots(
     if plafond_sortie_longue is not None:
         duree_sl = min(duree_sl, plafond_sortie_longue)
 
-    slot_sl = Slot(
-        slot_id=f"{semaine.debut:%Y%m%d}-sl",
-        date=jour_sl,
-        type=SlotType.SORTIE_LONGUE,
-        duree_dispo=duree_sl,
+    # La semaine de course, c'est la course qui tient lieu de sortie longue. Sa part
+    # du budget n'est pas redistribuee : elle est courue le jour J.
+    dernier_jour_charge = contexte.objectif.date - timedelta(
+        days=params.i("validateur.jours_faciles_avant_course")
     )
-    libres = [j for j in jours if j != jour_sl]
+    slots_sl: list[Slot] = []
+    if jour_sl <= dernier_jour_charge:
+        slots_sl.append(
+            Slot(
+                slot_id=f"{semaine.debut:%Y%m%d}-sl",
+                date=jour_sl,
+                type=SlotType.SORTIE_LONGUE,
+                duree_dispo=duree_sl,
+            )
+        )
+    jours_sl = [s.date for s in slots_sl]
+    libres = [j for j in jours if j not in jours_sl]
     reste_apres_sl = max(0.0, budgets.duree_totale - duree_sl)
 
-    interdits = set()
+    interdits = {j for j in libres if j > dernier_jour_charge}
     if params.b("placement_slots.interdire_qualite_lendemain_sl"):
-        interdits.add(jour_sl + timedelta(days=1))
+        interdits.update(j + timedelta(days=1) for j in jours_sl)
 
     def placer_qualite(
         disponibles: list[date], intenses: list[date], reste: float
@@ -310,10 +325,15 @@ def placer_slots(
         # reduction de taille : rogner les durees finissait par fermer le dernier
         # slot, la semaine tombait a zero qualite, et cette semaine degeneree
         # devenait la reference de la suivante — un verrou dont le plan ne
-        # ressortait plus. Le plancher a 1 empeche ce verrou.
-        n_max = max(0, budgets.n_qualite)
+        # ressortait plus. Le plancher a 1, pose par `engine._plafond_qualite`,
+        # empeche ce verrou.
+        # Une seance reste toujours facile : les creneaux contraints sont plafonnes
+        # en part du budget, sans elle le solde se perd et le volume s'effondre.
+        n_max = max(
+            0, min(budgets.n_qualite, contexte.n_seances_max - len(intenses) - 1)
+        )
         if plafond_qualite is not None:
-            n_max = min(n_max, max(1, plafond_qualite))
+            n_max = min(n_max, plafond_qualite)
         candidats = [
             j
             for j in disponibles
@@ -358,7 +378,7 @@ def placer_slots(
     # semaine fait ensuite echouer "jamais volume ET intensite" la semaine
     # suivante — et une semaine sans intensite ne se rattrape pas.
     slot_descente: Slot | None = None
-    qualites, reste = placer_qualite(libres, [jour_sl], reste_apres_sl)
+    qualites, reste = placer_qualite(libres, jours_sl, reste_apres_sl)
 
     # Le budget requis est celui du MOINS CHER des archetypes de descente du
     # catalogue, pas "eleve" en dur : exiger 4 points fermait le slot dans toutes
@@ -379,14 +399,14 @@ def placer_slots(
     if ouvre_descente:
         meilleur = None
         for jour in libres:
-            if abs((jour - jour_sl).days) < ecart_ecc:
+            if any(abs((jour - j).days) < ecart_ecc for j in jours_sl):
                 continue
             taille = taille_intense(jour, reste_apres_sl)
             if taille is None:
                 continue
             restants = [j for j in libres if j != jour]
             avec, reste_avec = placer_qualite(
-                restants, [jour_sl, jour], reste_apres_sl - taille
+                restants, [*jours_sl, jour], reste_apres_sl - taille
             )
             # Aucune qualite possible avec cette descente : ce jour est refuse.
             if not avec and budgets.n_qualite > 0:
@@ -407,7 +427,7 @@ def placer_slots(
         if meilleur is not None:
             _, slot_descente, qualites, reste = meilleur
 
-    slots: list[Slot] = [slot_sl, *qualites]
+    slots: list[Slot] = [*slots_sl, *qualites]
     if slot_descente is not None:
         slots.append(slot_descente)
     occupes = {s.date for s in slots}
@@ -421,20 +441,24 @@ def placer_slots(
     # par jour passe sous le plancher laisserait une semaine de decharge tres
     # en dessous de son enveloppe. On ouvre donc MOINS de slots, plus longs :
     # le budget se depense, et chaque seance reste realisable.
-    n_ouvrables = min(len(restants), int(reste // duree_plancher)) if reste > 0 else 0
-    if n_ouvrables:
+    n_ouvrables = min(
+        len(restants), int(reste // duree_plancher), contexte.n_seances_max - len(slots)
+    )
+    if n_ouvrables > 0:
         # On garde les jours les plus capacitaires, puis on retrie par date.
         choisis = sorted(
             sorted(restants, key=lambda j: (-dispo(j), j.weekday()))[:n_ouvrables]
         )
         part = reste / n_ouvrables
+        plafond_course = params.f("placement_slots.duree_max_facile_avant_course")
         for i, jour in enumerate(choisis):
+            plafond = plafond_course if jour > dernier_jour_charge else dispo(jour)
             slots.append(
                 Slot(
                     slot_id=f"{semaine.debut:%Y%m%d}-f{i}",
                     date=jour,
                     type=SlotType.FACILE,
-                    duree_dispo=min(dispo(jour), part),
+                    duree_dispo=min(dispo(jour), part, plafond),
                 )
             )
 

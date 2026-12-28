@@ -13,7 +13,8 @@ from typing import Any
 
 import yaml
 
-RACINE = Path(__file__).resolve().parent.parent
+#: Les YAML vivent DANS le paquet : une installation non editable les embarque.
+RACINE = Path(__file__).resolve().parent
 CHEMIN_PARAMS_DEFAUT = RACINE / "params.yaml"
 
 

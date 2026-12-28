@@ -1,4 +1,4 @@
-"""CRONOS — moteur de generation et de pilotage de plans d'entrainement trail.
+"""CRONOS — moteur de generation et de pilotage de plans d'entrainement marathon route.
 
 Perimetre V0 (spec §7), dans l'ordre de construction impose :
 
