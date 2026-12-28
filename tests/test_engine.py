@@ -502,7 +502,7 @@ def test_la_seance_prescrite_et_la_seance_comptee_sont_la_meme():
             continue
         if archetype.distribution_zones.get(Zone.Z1, 0.0) >= 1.0:
             continue  # series de renforcement : pas de l'intensite cardiaque
-        travail = n_reps * archetype.bornes.duree_rep
+        travail = n_reps * seance.parametres["duree_rep"]
         hors_z1 = seance.duree - seance.temps_par_zone.get(Zone.Z1, 0.0)
         assert abs(travail - hors_z1) < 1e-6, (
             f"{seance.seance_prevue_id} : {travail:.1f} min prescrits, "
@@ -709,15 +709,14 @@ def test_r11_ne_demande_pas_de_descente_pour_une_course_plate():
     assert Regle.DESCENTE_EXPOSITION not in {v.regle for v in resultat.violations}
 
 
-def test_un_archetype_declare_plat_ne_fabrique_pas_de_denivele():
+def test_le_catalogue_route_ne_fabrique_pas_de_denivele():
     """Declarer 3 m/min sur une "sortie longue roulante" fabrique 435 m de D+
     sur 145 min — ce n'est plus une sortie roulante, et ca faisait echouer la
-    rampe de denivele sur un plan route entierement plat."""
-    plats = {Terrain.PLAT, Terrain.PISTE}
+    rampe de denivele sur un plan route entierement plat. Les footings, dont le
+    terrain est vide, y echappaient : 440 m de D+ affiches a un coureur sur plat."""
     for archetype in CATALOGUE:
-        if archetype.terrain and archetype.terrain <= plats:
-            assert archetype.d_plus_par_min == 0, archetype.id
-            assert archetype.d_moins_par_min == 0, archetype.id
+        assert archetype.d_plus_par_min == 0, archetype.id
+        assert archetype.d_moins_par_min == 0, archetype.id
 
 
 @pytest.mark.parametrize("n_semaines", [24, 26, 28, 30, 32])

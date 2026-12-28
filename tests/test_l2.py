@@ -351,8 +351,8 @@ def test_n_reps_interpole_entre_les_bornes_de_l_archetype():
     debutant = fx.etat(ctl=0.0)
     expert = fx.etat(ctl=100.0, acquis={"vo2_intervalles": 10})
 
-    _, p_debutant = parametrer(archetype, slot, debutant, fx.budgets(), PARAMS)
-    _, p_expert = parametrer(archetype, slot, expert, fx.budgets(), PARAMS)
+    _, p_debutant = parametrer(archetype, slot, Phase.BASE_2, debutant, fx.budgets(), PARAMS)
+    _, p_expert = parametrer(archetype, slot, Phase.BASE_2, expert, fx.budgets(), PARAMS)
 
     assert p_debutant["n_reps"] == archetype.bornes.n_reps_min
     assert p_expert["n_reps"] == archetype.bornes.n_reps_max
@@ -366,6 +366,7 @@ def test_n_reps_ne_sort_jamais_des_bornes():
             _, p = parametrer(
                 archetype,
                 fx.slot(type_=SlotType.QUALITE, duree=90.0),
+                Phase.BASE_2,
                 fx.etat(ctl=ctl, acquis={"seuil_continu": n}),
                 fx.budgets(),
                 PARAMS,
@@ -377,18 +378,29 @@ def test_n_reps_ne_sort_jamais_des_bornes():
             )
 
 
+def test_un_creneau_court_limite_la_duree_du_bloc():
+    """55 min, coureur aguerri : 2 x 30 min ne laisserait aucun echauffement."""
+    archetype = CATALOGUE["allure_specifique"]
+    duree, p = parametrer(
+        archetype, fx.slot(type_=SlotType.QUALITE, duree=55.0), Phase.SPECIFIQUE,
+        fx.etat(ctl=100.0, acquis={"allure_specifique": 10}), fx.budgets(), PARAMS,
+    )
+    bloc = p["n_reps"] * (p["duree_rep"] + p["duree_recup"]) - p["duree_recup"]
+    assert duree - bloc >= PARAMS.f("parametrisation.hors_bloc_min")
+
+
 def test_la_parametrisation_est_deterministe():
     archetype = CATALOGUE["seuil_continu"]
-    args = (archetype, fx.slot(type_=SlotType.QUALITE, duree=90.0), fx.etat(),
-            fx.budgets(), PARAMS)
+    args = (archetype, fx.slot(type_=SlotType.QUALITE, duree=90.0), Phase.BASE_2,
+            fx.etat(), fx.budgets(), PARAMS)
     assert parametrer(*args) == parametrer(*args)
 
 
 def test_la_duree_respecte_les_bornes_de_l_archetype_et_du_slot():
     archetype = CATALOGUE["ef_moyenne"]  # 55 a 110 min
     duree, _ = parametrer(
-        archetype, fx.slot(type_=SlotType.FACILE, duree=200.0), fx.etat(),
-        fx.budgets(), PARAMS,
+        archetype, fx.slot(type_=SlotType.FACILE, duree=200.0), Phase.BASE_2,
+        fx.etat(), fx.budgets(), PARAMS,
     )
     assert duree == archetype.duree_max
 
@@ -443,8 +455,8 @@ def test_seul_le_budget_ecc_se_depense_sequentiellement():
     riche = Budgets(duree_totale=10_000.0, n_qualite=9, d_plus=10_000.0, ecc=9)
     pauvre = Budgets(duree_totale=1.0, n_qualite=0, d_plus=0.0, ecc=9)
     etat = fx.etat()
-    assert parametrer(arch, slot, etat, riche, PARAMS) == parametrer(
-        arch, slot, etat, pauvre, PARAMS
+    assert parametrer(arch, slot, Phase.BASE_2, etat, riche, PARAMS) == parametrer(
+        arch, slot, Phase.BASE_2, etat, pauvre, PARAMS
     ), "la parametrisation ne doit dependre que du slot, pas du budget restant"
 
 

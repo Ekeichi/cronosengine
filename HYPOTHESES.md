@@ -587,6 +587,47 @@ semaine tronquée servirait de base trop basse à toute la progression.
 
 ---
 
+## H-13 — Ce qu'un humain voit en lisant le plan
+
+**Statut : extension.** Quatre défauts qu'aucune règle ne signalait, trouvés en
+relisant un plan de 16 semaines. Valeurs de bon sens, **à faire relire par un
+entraîneur**.
+
+**L'intensité se cumulait (R15).** Seuil 3 × 15, allure course 3 × 15 et 48 min
+d'allure course en sortie longue dans la même semaine : 138 min, 26 % du volume.
+§4 tolère 30 %. R15 demande 80 % de zone 1 par semaine
+(`validateur.plancher_zone_1_cumul`). Si aucun échange ne suffit, une séance de
+qualité redevient facile.
+
+Le score choisit créneau par créneau et ne voit pas ce cumul : au profil de
+référence, les réparations passent de 4 à 13 sur 138 séances. C'est le prix d'une
+règle de semaine sur un choix par créneau (H-01).
+
+**La séance clé passe en dernier.** La réparation échange d'abord les autres
+séances ; elle ne retire la dernière allure course de la semaine que si rien
+d'autre n'améliore. À petit volume cela arrive encore : 20 % de 277 min font 55 min,
+trop peu pour VO2, tempo et allure course ensemble. Sur 560 plans, 37 % des
+semaines spécifiques chargées n'ont pas d'allure course, contre 32 % avant R15.
+
+**À nombre égal, §4 l'emporte.** Une semaine ne viole pas une règle de la spec pour
+satisfaire R15 : en décharge, R15 peut donc rester manquée de peu.
+
+**L'allure course ne progressait pas** : 3 × 15 min, neuf fois. Deux causes.
+
+- La durée d'un bloc était fixe et le créneau de 75 min bloquait le nombre de
+  répétitions. `duree_rep_max` laisse la durée progresser, par pas de 5 min :
+  jusqu'à 2 × 25 en semaine et 3 × 15 en sortie longue au profil de référence. En
+  affûtage la durée visée perd un pas : le record ne doit pas tomber à J-10.
+- `n_fois_pour_familiarite_max` valait 4 : tout saturait en un mois. Il passe à 8,
+  **pour toutes les séances à blocs** : seuil, tempo et VO2 progressent aussi plus
+  lentement.
+
+**Les footings portaient 4 m de D+ par minute**, reste du trail : 440 m affichés à
+un coureur sur plat, et aucune allure. Tout le catalogue est désormais sans
+dénivelé, et l'allure dépend du dénivelé déclaré, plus d'un terrain non vide.
+
+---
+
 ## Ce qui reste faux et le restera jusqu'à calibration
 
 - **`tss_par_min`** : placeholders (§8). Le budget de charge est faux, donc `ctl`,

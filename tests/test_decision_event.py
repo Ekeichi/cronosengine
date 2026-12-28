@@ -263,6 +263,24 @@ def test_diversification_et_reparation_ne_sont_pas_le_meme_evenement():
             assert re.findall(r"R\d\d", e.raison), e.raison
 
 
+def test_une_reparation_cite_le_choix_du_score():
+    """Un creneau peut etre echange deux fois : l'argmax cite est le premier choix."""
+    resultat = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    choix = {
+        e.seance_prevue_id: e.choisi.archetype_id
+        for e in resultat.journal.evenements
+        if e.action is ActionEvent.SELECTION and e.choisi
+    }
+    raisons = {
+        e.seance_prevue_id: e.raison
+        for e in resultat.journal.evenements
+        if e.action is ActionEvent.REPARATION
+    }
+    assert raisons, "le test ne prouve rien"
+    for seance_id, raison in raisons.items():
+        assert f"(argmax {choix[seance_id]} ->" in raison
+
+
 def test_le_taux_de_conflit_reste_faible_sur_le_profil_de_reference():
     """Le taux de REPARATION mesure les conflits entre le score et §4. Un taux
     eleve voudrait dire que le score et les regles se contredisent en

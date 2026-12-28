@@ -210,7 +210,7 @@ texte(seance, catalogue, allures_de(contexte, params_defaut()))
 # Les seances a allure de course affichent celle de l'objectif : temps estime / distance.
 ```
 
-Les allures ne sont prescrites que sur **piste et plat**, et seulement si
+Les allures ne sont prescrites que pour une séance **sans dénivelé**, et seulement si
 l'athlète a déclaré une VMA. Ailleurs la vitesse dépend de la pente et pas de
 l'intensité : une allure y serait faussement précise.
 
@@ -267,8 +267,9 @@ violation vivrait dans une branche non parcourue.
   `HYPOTHESES.md` (H-05) et figé dans `tests/test_engine.py`.
 - Zéro violation ne veut pas dire bon plan. `tests/test_marathon.py` juge le
   résultat : progression, derniers jours, blessures, allure de course.
-- Quatre règles (`R11` exposition à la descente, `R12` rampe de D+, `R13`
-  affûtage, `R14` derniers jours avant la course) **ne viennent pas de §4** :
+- Cinq règles (`R11` exposition à la descente, `R12` rampe de D+, `R13`
+  affûtage, `R14` derniers jours avant la course, `R15` cumul d'intensité sur la
+  semaine) **ne viennent pas de §4** :
   elles comblent un angle mort. Elles sont listées dans
   `validator.REGLES_HORS_SPEC` pour qu'on puisse toujours affirmer sans ambiguïté
   « ce plan respecte la spécification ».

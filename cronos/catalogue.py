@@ -65,6 +65,7 @@ class BornesReps:
     n_reps_min: int = 1
     n_reps_max: int = 1
     duree_rep: float = 0.0  # minutes par repetition
+    duree_rep_max: float = 0.0  # egale a `duree_rep` si le bloc ne s'allonge pas
     duree_recup: float = 0.0  # minutes
 
 
@@ -134,7 +135,10 @@ class Archetype:
         return self.bornes.duree_rep > 0
 
     def temps_par_zone(
-        self, duree: float, n_reps: float | None = None
+        self,
+        duree: float,
+        n_reps: float | None = None,
+        duree_rep: float | None = None,
     ) -> dict[Zone, float]:
         """Repartition du temps par zone pour une seance de cette duree.
 
@@ -160,7 +164,7 @@ class Archetype:
         if n_reps is None or not self.est_intervalle or hors_z1 <= 1e-9:
             return {z: duree * part for z, part in self.distribution_zones.items()}
 
-        travail = min(n_reps * self.bornes.duree_rep, duree)
+        travail = min(n_reps * (duree_rep or self.bornes.duree_rep), duree)
         repartition = {
             z: travail * (part / hors_z1)
             for z, part in self.distribution_zones.items()
@@ -296,6 +300,9 @@ def _archetype_depuis_dict(brut: dict[str, Any], version_catalogue: str) -> Arch
             n_reps_min=int(bornes.get("n_reps_min", 1)),
             n_reps_max=int(bornes.get("n_reps_max", 1)),
             duree_rep=float(bornes.get("duree_rep", 0.0)),
+            duree_rep_max=float(
+                bornes.get("duree_rep_max", bornes.get("duree_rep", 0.0))
+            ),
             duree_recup=float(bornes.get("duree_recup", 0.0)),
         ),
         allure_course=bool(brut.get("allure_course", False)),

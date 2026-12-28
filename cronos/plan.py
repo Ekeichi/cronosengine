@@ -100,7 +100,7 @@ def seance_depuis_archetype(
 ) -> SeancePrevue:
     """Materialise un archetype a une duree donnee. Aucune decision ici.
 
-    `temps_par_zone` est derive de `n_reps` : la seance comptee par le moteur et
+    `temps_par_zone` est derive des repetitions : la seance comptee par le moteur et
     la seance prescrite a l'athlete sont la meme.
     """
     parametres = dict(parametres or {})
@@ -111,7 +111,9 @@ def seance_depuis_archetype(
         archetype_id=archetype.id,
         archetype_version=archetype.version,
         duree=duree,
-        temps_par_zone=archetype.temps_par_zone(duree, parametres.get("n_reps")),
+        temps_par_zone=archetype.temps_par_zone(
+            duree, parametres.get("n_reps"), parametres.get("duree_rep")
+        ),
         d_plus=archetype.d_plus_par_min * duree,
         d_moins=archetype.d_moins_par_min * duree,
         cout_ecc_points=cout_ecc_points,

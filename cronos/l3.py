@@ -204,6 +204,11 @@ def degrader(
     duree = seance.duree if reps_reduites else seance.duree * facteur
     if archetype is not None:
         duree = max(min(duree, seance.duree), 0.0)
+        if not reps_reduites and "duree_rep" in parametres:
+            # Sans ca, 2 x 25 min resteraient 2 x 25 min dans une seance ecourtee.
+            parametres["duree_rep"] = max(
+                archetype.bornes.duree_rep, float(int(parametres["duree_rep"] * facteur))
+            )
 
     ratio = duree / seance.duree if seance.duree > 0 else 0.0
     # `temps_par_zone` est recalcule depuis les NOUVELLES repetitions, pas
@@ -211,7 +216,9 @@ def degrader(
     # intense correspondant ferait diverger la seance prescrite et la seance
     # comptee — la meme incoherence que celle corrigee dans `Archetype`.
     if archetype is not None:
-        temps_par_zone = archetype.temps_par_zone(duree, parametres.get("n_reps"))
+        temps_par_zone = archetype.temps_par_zone(
+            duree, parametres.get("n_reps"), parametres.get("duree_rep")
+        )
     else:
         temps_par_zone = {z: m * ratio for z, m in seance.temps_par_zone.items()}
     return replace(

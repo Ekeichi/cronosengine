@@ -7,7 +7,7 @@
 # Les champs marques [INVENTE] ne viennent pas de la spec : la spec nomme la regle
 # mais pas le nombre. Ils sont listes dans HYPOTHESES.md.
 
-version: "0.2.0"
+version: "0.3.0"
 
 # --- §2 L3 : seuils des drapeaux ---------------------------------------------
 drapeaux:
@@ -215,7 +215,11 @@ parametrisation:
   ctl_reference: 60.0                 # ctl_norm = clamp(ctl / ctl_reference, 0, 1)
   poids_ctl: 0.5
   poids_familiarite: 0.5
-  n_fois_pour_familiarite_max: 4
+  #: [INVENTE] A 4, tout saturait en un mois : la meme seance revenait ensuite a
+  #: l'identique jusqu'a la course.
+  n_fois_pour_familiarite_max: 8
+  #: [INVENTE] Pas d'arrondi de la duree d'un bloc quand elle progresse.
+  pas_duree_rep_min: 5
   #: [INVENTE] Minutes gardees hors du bloc de repetitions : echauffement + retour
   #: au calme. Cede devant `n_reps_min`.
   hors_bloc_min: 15
@@ -249,6 +253,9 @@ validateur:
   sortie_longue_max_pct_volume: 0.35  # "30-35 %" -> la borne dure est la haute
   jours_repos_complet_min: 1
   plancher_zone_1_semaine: 0.70
+  # [INVENTE] R15, hors spec (HYPOTHESES.md, H-13). Plus exigeant que §4 : seuil,
+  # allure de course et sortie longue a blocs se cumulaient a 26 % de la semaine.
+  plancher_zone_1_cumul: 0.80
   plancher_zone_1_bloc: 0.75
   bloc_zone_1_semaines: 4
   nouveaute_interdite_jours_avant_course: 10
@@ -340,7 +347,7 @@ placement_slots:
   duree_min_slot_intense: 45   # = duree_min du plus court archetype de qualite
 
 # --- §0/§7 Versions -----------------------------------------------------------
-policy_version: "0.2.0"
+policy_version: "0.3.0"
 
 # --- Generation : reconciliation slot / plan (voir HYPOTHESES.md, H-01) ------
 generation:
