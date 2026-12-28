@@ -24,7 +24,6 @@ from cronos.l2 import selectionner
 from cronos.l3 import decider
 from cronos.readiness import CANAL_VIDE
 from cronos.types import ActionEvent, Niveau, Phase, SlotType, Statut
-from cronos.validator import Regle
 
 PARAMS = fx.params()
 CATALOGUE = fx.catalogue()
@@ -264,20 +263,34 @@ def test_diversification_et_reparation_ne_sont_pas_le_meme_evenement():
             assert re.findall(r"R\d\d", e.raison), e.raison
 
 
+def test_une_reparation_cite_le_choix_du_score():
+    """Un creneau peut etre echange deux fois : l'argmax cite est le premier choix."""
+    resultat = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
+    choix = {
+        e.seance_prevue_id: e.choisi.archetype_id
+        for e in resultat.journal.evenements
+        if e.action is ActionEvent.SELECTION and e.choisi
+    }
+    raisons = {
+        e.seance_prevue_id: e.raison
+        for e in resultat.journal.evenements
+        if e.action is ActionEvent.REPARATION
+    }
+    assert raisons, "le test ne prouve rien"
+    for seance_id, raison in raisons.items():
+        assert f"(argmax {choix[seance_id]} ->" in raison
+
+
 def test_le_taux_de_conflit_reste_faible_sur_le_profil_de_reference():
     """Le taux de REPARATION mesure les conflits entre le score et §4. Un taux
     eleve voudrait dire que le score et les regles se contredisent en
     permanence — c'est ce chiffre qu'il faut surveiller avant calibration, pas
     celui des diversifications."""
     resultat = generer_plan(fx.contexte(), CATALOGUE, fx.LUNDI, params=PARAMS)
-    raisons = [
-        e.raison
+    n_reparations = sum(
+        1
         for e in resultat.journal.evenements
         if e.action is ActionEvent.REPARATION
-    ]
-    # R15 se compte a part : hors §4, et le score, qui choisit creneau par creneau,
-    # ne peut pas voir un cumul sur la semaine (H-13).
-    cumul = sum(Regle.CUMUL_INTENSITE in raison for raison in raisons)
-    for libelle, n in (("§4", len(raisons) - cumul), ("R15", cumul)):
-        taux = n / len(resultat.plan.seances)
-        assert taux < 0.10, f"{taux:.1%} de conflits score/{libelle}"
+    )
+    taux = n_reparations / len(resultat.plan.seances)
+    assert taux < 0.10, f"{taux:.1%} de conflits score/regles"

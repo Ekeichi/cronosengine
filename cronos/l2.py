@@ -411,6 +411,7 @@ def classer(
 def parametrer(
     archetype: Archetype,
     slot: Slot,
+    phase: Phase,
     etat: Etat,
     budget: Budgets,
     params: Params,
@@ -445,9 +446,13 @@ def parametrer(
     bloc = duree - params.f("parametrisation.hors_bloc_min") + bornes.duree_recup
     duree_rep = bornes.duree_rep
     if bornes.duree_rep_max > bornes.duree_rep:
+        pas = params.f("parametrisation.pas_duree_rep_min")
         visee = duree_rep + (bornes.duree_rep_max - duree_rep) * f
         visee = min(visee, bloc / bornes.n_reps_min - bornes.duree_recup)
-        pas = params.f("parametrisation.pas_duree_rep_min")
+        if phase is Phase.AFFUTAGE:
+            # La familiarite monte encore : sans ca, la plus longue seance a
+            # allure de course du plan tombait dix jours avant la course.
+            visee -= pas
         duree_rep = max(duree_rep, visee // pas * pas)
     cycle = duree_rep + bornes.duree_recup
     if cycle > 0:
@@ -471,6 +476,7 @@ def parametrer(
 def materialiser(
     archetype: Archetype,
     slot: Slot,
+    phase: Phase,
     etat: Etat,
     budget: Budgets,
     seance_prevue_id: str,
@@ -483,7 +489,7 @@ def materialiser(
     recours a un candidat moins bien classe n'est pas un assouplissement (INV-07),
     l'ensemble des candidats reste identique.
     """
-    duree, parametres = parametrer(archetype, slot, etat, budget, params)
+    duree, parametres = parametrer(archetype, slot, phase, etat, budget, params)
     return seance_depuis_archetype(
         seance_prevue_id=seance_prevue_id,
         slot=slot,
@@ -540,7 +546,7 @@ def selectionner(
         numero_semaine,
     )
     seance = materialiser(
-        classes[0].archetype, slot, etat, budget, seance_prevue_id, params
+        classes[0].archetype, slot, phase, etat, budget, seance_prevue_id, params
     )
 
     return ResultatL2(

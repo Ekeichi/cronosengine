@@ -599,19 +599,25 @@ d'allure course en sortie longue dans la même semaine : 138 min, 26 % du volume
 (`validateur.plancher_zone_1_cumul`). Si aucun échange ne suffit, une séance de
 qualité redevient facile.
 
-Le score choisit créneau par créneau et ne voit pas ce cumul : R15 coûte
-7 réparations sur 138 séances au profil de référence. C'est le prix d'une règle de
-semaine sur un choix par créneau (H-01).
+Le score choisit créneau par créneau et ne voit pas ce cumul : au profil de
+référence, les réparations passent de 4 à 13 sur 138 séances. C'est le prix d'une
+règle de semaine sur un choix par créneau (H-01).
 
-**La réparation lève avant de réduire.** Elle acceptait le premier échange qui
-améliorait un peu : trois petits échanges remplaçaient celui qui suffisait, et la
-plus grosse semaine perdait toute son allure course.
+**La séance clé passe en dernier.** La réparation échange d'abord les autres
+séances ; elle ne retire la dernière allure course de la semaine que si rien
+d'autre n'améliore. À petit volume cela arrive encore : 20 % de 277 min font 55 min,
+trop peu pour VO2, tempo et allure course ensemble. Sur 560 plans, 37 % des
+semaines spécifiques chargées n'ont pas d'allure course, contre 32 % avant R15.
+
+**À nombre égal, §4 l'emporte.** Une semaine ne viole pas une règle de la spec pour
+satisfaire R15 : en décharge, R15 peut donc rester manquée de peu.
 
 **L'allure course ne progressait pas** : 3 × 15 min, neuf fois. Deux causes.
 
 - La durée d'un bloc était fixe et le créneau de 75 min bloquait le nombre de
   répétitions. `duree_rep_max` laisse la durée progresser, par pas de 5 min :
-  2 × 10 → 2 × 25 en semaine, 2 × 15 → 3 × 15 en sortie longue.
+  jusqu'à 2 × 25 en semaine et 3 × 15 en sortie longue au profil de référence. En
+  affûtage la durée visée perd un pas : le record ne doit pas tomber à J-10.
 - `n_fois_pour_familiarite_max` valait 4 : tout saturait en un mois. Il passe à 8,
   **pour toutes les séances à blocs** : seuil, tempo et VO2 progressent aussi plus
   lentement.

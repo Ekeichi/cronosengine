@@ -17,6 +17,7 @@ modifie — INV-07 est intact.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
@@ -40,8 +41,8 @@ from .plan import Budgets, Plan, SeancePrevue, SemainePlan
 from .readiness import CANAL_VIDE, CanalReadiness
 from .state_builder import construire_etat
 from .execution import Execution, JournalExecutions
-from .types import ORDRE_REMPLISSAGE, ActionEvent, Mode, SlotType, Statut
-from .validator import Violation, valider
+from .types import ORDRE_REMPLISSAGE, ActionEvent, Mode, Phase, SlotType, Statut
+from .validator import REGLES_HORS_SPEC, Violation, valider
 
 #: Horodatage fixe des DecisionEvent de GENERATION. Une horloge reelle casserait
 #: la comparabilite bit-a-bit de deux generations (INV-10). Les decisions L3 en
@@ -115,7 +116,9 @@ def _remplir_semaine(
     plafond_sl = _plafond_progression_sl(contexte, plan_prefixe, params)
     plafond_qualite: int | None = None
     enveloppe = budgets
-    meilleur: tuple[int, SemainePlan, dict, list[str], dict[str, str]] | None = None
+    meilleur: (
+        tuple[tuple[int, int], SemainePlan, dict, list[str], dict[str, str]] | None
+    ) = None
 
     for _ in range(params.i("generation.passes_de_dosage")):
         semaine, resultats, fallbacks, deviations = _un_passage(
@@ -123,18 +126,21 @@ def _remplir_semaine(
             date_course, policy_version, generation, params, plafond_sl,
             plafond_qualite,
         )
-        n_violations = len(
-            valider(
-                _plan_partiel(
-                    contexte, semaine_macro, plan_prefixe,
-                    list(semaine.seances), date_course, policy_version,
-                    catalogue, budgets,
-                ),
-                contexte=contexte,
-                archetypes_connus=frozenset(etat.a_deja_fait),
-                catalogue=catalogue,
-                params=params,
-            )
+        violations = valider(
+            _plan_partiel(
+                contexte, semaine_macro, plan_prefixe,
+                list(semaine.seances), date_course, policy_version,
+                catalogue, budgets,
+            ),
+            contexte=contexte,
+            archetypes_connus=frozenset(etat.a_deja_fait),
+            catalogue=catalogue,
+            params=params,
+        )
+        # A nombre egal, une regle de §4 compte plus qu'une regle hors spec.
+        n_violations = (
+            len(violations),
+            sum(v.regle not in REGLES_HORS_SPEC for v in violations),
         )
         # `<=` et non `<` : a nombre de violations egal, on garde la passe la
         # plus recente. Les corrections de dosage ont ete calculees pour une
@@ -143,7 +149,7 @@ def _remplir_semaine(
         # La boucle est bornee, donc pas d'oscillation infinie.
         if meilleur is None or n_violations <= meilleur[0]:
             meilleur = (n_violations, semaine, resultats, fallbacks, deviations)
-        if n_violations == 0:
+        if not violations:
             break
 
         nouveau_sl = _plafond_sortie_longue(semaine, params)
@@ -346,8 +352,8 @@ def _un_passage(
         )
         resultats[slot.slot_id] = resultat
         seances[slot.slot_id] = _eviter_doublon(
-            resultat, slot, seances, etat, budget_restant, contexte, params,
-            deviations,
+            resultat, slot, seances, etat, budget_restant, semaine_macro.phase,
+            params, deviations,
         )
         if resultat.fallback:
             fallbacks.append(f"{slot.slot_id} : {resultat.raison_fallback}")
@@ -453,7 +459,7 @@ def _eviter_doublon(
     deja: dict[str, SeancePrevue],
     etat: Etat,
     budget: Budgets,
-    contexte: Contexte,
+    phase: Phase,
     params: Params,
     deviations: dict[str, str],
 ) -> SeancePrevue:
@@ -489,7 +495,7 @@ def _eviter_doublon(
             f"sur un autre slot contraint -> {candidat.id}"
         )
         return materialiser(
-            candidat.archetype, slot, etat, budget,
+            candidat.archetype, slot, phase, etat, budget,
             resultat.seance.seance_prevue_id, params,
         )
     return resultat.seance
@@ -590,11 +596,16 @@ def _reparer_semaine(
 
     courant, regles_courantes, violations = compter(seances)
     passes_max = params.i("generation.passes_de_reparation")
+    visees: defaultdict[str, set[str]] = defaultdict(set)
 
-    def tenter(candidats_slots, rang: int) -> bool:
+    def a_allure_course(semaine: dict[str, SeancePrevue]) -> bool:
+        return any(catalogue[s.archetype_id].allure_course for s in semaine.values())
+
+    def tenter(candidats_slots, garder_allure: bool) -> bool:
         """Essaie d'ameliorer en ne touchant qu'aux creneaux donnes.
 
-        `rang` 1 : l'echange doit lever une violation. `rang` 2 : la reduire suffit.
+        `garder_allure` : refuse l'echange qui retire la derniere seance a allure
+        de course de la semaine.
         """
         nonlocal seances, courant, regles_courantes, violations
         ameliore = False
@@ -607,7 +618,7 @@ def _reparer_semaine(
                 if candidat.id == seances[slot.slot_id].archetype_id:
                     continue
                 essai = materialiser(
-                    candidat.archetype, slot, etat, dispo,
+                    candidat.archetype, slot, semaine_macro.phase, etat, dispo,
                     seances[slot.slot_id].seance_prevue_id, params,
                 )
                 apres = dispo.consommer(
@@ -626,14 +637,23 @@ def _reparer_semaine(
                 ):
                     continue  # ne pas reintroduire un doublon deja evite
                 essai_seances = {**seances, slot.slot_id: essai}
+                if (
+                    garder_allure
+                    and a_allure_course(seances)
+                    and not a_allure_course(essai_seances)
+                ):
+                    continue
                 n, regles, v = compter(essai_seances)
-                if n[:rang] < courant[:rang]:
-                    levees = sorted(regles_courantes - regles)
+                if n < courant:
+                    # Un creneau peut etre echange deux fois : on cumule les regles
+                    # visees, et l'argmax cite reste celui du score.
+                    visees[slot.slot_id] |= (
+                        regles_courantes - regles
+                    ) or regles_courantes
                     deviations[slot.slot_id] = (
                         "reconciliation slot/plan : "
-                        + (", ".join(levees)
-                           or "reduit " + ", ".join(sorted(regles_courantes)))
-                        + f" (argmax {seances[slot.slot_id].archetype_id}"
+                        f"{', '.join(sorted(visees[slot.slot_id]))} "
+                        f"(argmax {resultat.seance.archetype_id}"
                         f" -> {essai.archetype_id})"
                     )
                     seances, courant, regles_courantes = essai_seances, n, regles
@@ -658,10 +678,12 @@ def _reparer_semaine(
         # de seance, et une correction peut passer par un creneau que le
         # validateur n'a pas montre du doigt.
         restants = [s for s in slots if s.slot_id not in vises]
-        # Lever d'abord, reduire ensuite : sinon trois petits echanges remplacent
-        # celui qui suffisait, et la semaine perd toute son allure de course.
+        # La seance a allure de course est la cle de la phase : on n'y touche qu'en
+        # dernier recours.
         if not any(
-            tenter(groupe, rang) for rang in (1, 2) for groupe in (ordonnes, restants)
+            tenter(groupe, garder_allure)
+            for garder_allure in (True, False)
+            for groupe in (ordonnes, restants)
         ):
             break
 
